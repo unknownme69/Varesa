@@ -382,8 +382,14 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                     collections = collections,
                     onAddToCollection = { collectionDialogAnime = it },
                     onCreateCollection = { showCreateCollection = true },
-                    onDeleteCollection = { name -> collections = store.deleteCollection(name) },
-                    onRemoveFromCollection = { name, anime -> collections = store.removeFromCollection(name, anime.id) },
+                    onDeleteCollection = { name ->
+                        collections = store.deleteCollection(name)
+                        WidgetUpdater.update(context, savedAnime)
+                    },
+                    onRemoveFromCollection = { name, anime ->
+                        collections = store.removeFromCollection(name, anime.id)
+                        WidgetUpdater.update(context, savedAnime)
+                    },
                     modifier = Modifier.fillMaxSize().padding(padding),
                     text = text,
                     muted = muted,
@@ -441,7 +447,10 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                 existingNames = collections.keys,
                 onDismiss = { showCreateCollection = false },
                 onCreate = { name ->
-                    if (store.createCollection(name)) collections = store.collections
+                    if (store.createCollection(name)) {
+                        collections = store.collections
+                        WidgetUpdater.update(context, savedAnime)
+                    }
                     showCreateCollection = false
                 }
             )
@@ -455,6 +464,7 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                 onCreateCollection = { showCreateCollection = true },
                 onAdd = { name ->
                     collections = store.addToCollection(name, anime)
+                    WidgetUpdater.update(context, savedAnime)
                     collectionDialogAnime = null
                 }
             )

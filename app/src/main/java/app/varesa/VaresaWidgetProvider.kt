@@ -1,26 +1,70 @@
 package app.varesa
 
-import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
-import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
+import android.os.Build
 import android.os.Bundle
-import android.widget.RemoteViews
 
 class VaresaWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
-        WidgetUpdater.update(context, VaresaStore(context).savedAnime, appWidgetIds)
+        appWidgetIds.forEach { widgetId ->
+            WidgetStateStore.markActive(context, widgetId)
+            val settings = WidgetStateStore.settings(context, widgetId)
+            WidgetRenderer.updateFromCache(context, widgetId)
+            WidgetRefreshScheduler.applySettings(
+                context,
+                widgetId,
+                settings,
+                refreshNow = !settings.paused
+            )
+        }
     }
 
     override fun onAppWidgetOptionsChanged(
         context: Context,
         manager: AppWidgetManager,
         appWidgetId: Int,
-        newOptions: Bundle
+        newOptions: android.os.Bundle
     ) {
-        WidgetUpdater.update(context, VaresaStore(context).savedAnime, intArrayOf(appWidgetId))
+        WidgetRenderer.updateFromCache(context, appWidgetId)
+        val settings = WidgetStateStore.settings(context, appWidgetId)
+        WidgetRefreshScheduler.applySettings(
+            context,
+            appWidgetId,
+            settings,
+            refreshNow = !settings.paused
+        )
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        appWidgetIds.forEach { widgetId ->
+            WidgetStateStore.retireAndClear(context, widgetId)
+            WidgetRefreshScheduler.cancel(context, widgetId)
+        }
+    }
+
+    override fun onRestored(context: Context, oldWidgetIds: IntArray, newWidgetIds: IntArray) {
+        super.onRestored(context, oldWidgetIds, newWidgetIds)
+        val manager = AppWidgetManager.getInstance(context)
+        val pairs = restoredWidgetPairs(oldWidgetIds, newWidgetIds)
+        pairs.forEach { (oldId, newId) ->
+            WidgetStateStore.migrateWidget(context, oldId, newId)
+            WidgetStateStore.retireAndClear(context, oldId)
+            WidgetRefreshScheduler.cancel(context, oldId)
+        }
+        oldWidgetIds.drop(pairs.size).forEach { oldId ->
+            WidgetStateStore.retireAndClear(context, oldId)
+            WidgetRefreshScheduler.cancel(context, oldId)
+        }
+        newWidgetIds.forEach { newId ->
+            WidgetStateStore.markActive(context, newId)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                manager.updateAppWidgetOptions(newId, Bundle().apply {
+                    putBoolean(AppWidgetManager.OPTION_APPWIDGET_RESTORE_COMPLETED, true)
+                })
+            }
+        }
     }
 
     companion object {
@@ -29,33 +73,17 @@ class VaresaWidgetProvider : AppWidgetProvider() {
 }
 
 object WidgetUpdater {
+    @Suppress("UNUSED_PARAMETER")
     fun update(context: Context, saved: List<Anime>, widgetIds: IntArray? = null) {
         val manager = AppWidgetManager.getInstance(context)
-        val ids = widgetIds ?: manager.getAppWidgetIds(ComponentName(context, VaresaWidgetProvider::class.java))
-        ids.forEach { id ->
-            val options = manager.getAppWidgetOptions(id)
-            val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
-            val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
-            val compact = width < 160 || height < 120
-            val views = RemoteViews(context.packageName, R.layout.varesa_widget)
-            views.setTextViewText(R.id.widget_count, "${saved.size} saved ${if (saved.size == 1) "title" else "titles"}")
-            views.setTextViewText(R.id.widget_title, saved.firstOrNull()?.title ?: "Start your collection")
-            views.setTextViewText(R.id.widget_subtitle, if (saved.isEmpty()) "Discover anime to save" else "Tap to open your saved collection")
-            views.setViewVisibility(R.id.widget_header, if (compact) android.view.View.GONE else android.view.View.VISIBLE)
-            views.setViewVisibility(R.id.widget_subtitle, if (compact) android.view.View.GONE else android.view.View.VISIBLE)
-            views.setTextViewTextSize(R.id.widget_title, android.util.TypedValue.COMPLEX_UNIT_SP, if (compact) 15f else 19f)
-
-            val launch = Intent(context, MainActivity::class.java)
-                .putExtra(VaresaWidgetProvider.EXTRA_OPEN_SAVED, true)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            val pendingIntent = PendingIntent.getActivity(
-                context,
-                0,
-                launch,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
-            manager.updateAppWidget(id, views)
+        val ids = widgetIds ?: manager.getAppWidgetIds(
+            android.content.ComponentName(context, VaresaWidgetProvider::class.java)
+        )
+        ids.forEach { widgetId ->
+            val settings = WidgetStateStore.settings(context, widgetId)
+            if (settings.mode != WidgetFeedMode.AUTOMATIC && !settings.paused) {
+                WidgetRefreshScheduler.enqueueRefresh(context, widgetId, manual = false)
+            }
         }
     }
 }

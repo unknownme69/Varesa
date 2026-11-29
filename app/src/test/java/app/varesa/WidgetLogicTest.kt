@@ -1,0 +1,296 @@
+package app.varesa
+
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.random.Random
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
+
+class WidgetLogicTest {
+    @Test
+    fun automaticFeedDoesNotRequireSavedAnime() {
+        val online = media("online-1", WidgetMediaKind.ARTWORK)
+
+        val selected = selectWidgetMedia(
+            WidgetFeedMode.AUTOMATIC,
+            automatic = listOf(online),
+            saved = emptyList(),
+            random = Random(1)
+        )
+
+        assertEquals(listOf(online), selected)
+    }
+
+    @Test
+    fun savedFeedUsesOnlySelectedCollectionItems() {
+        val online = media("online", WidgetMediaKind.ARTWORK)
+        val collection = media("collection", WidgetMediaKind.ARTWORK)
+
+        val selected = selectWidgetMedia(
+            WidgetFeedMode.SAVED,
+            automatic = listOf(online),
+            saved = listOf(collection),
+            random = Random(1)
+        )
+
+        assertEquals(listOf(collection), selected)
+    }
+
+    @Test
+    fun savedModeSelectsTheConfiguredCollectionByName() {
+        val favourites = listOf(sampleAnime("favourite"))
+        val action = listOf(sampleAnime("action"))
+        val drama = listOf(sampleAnime("drama"))
+        val settings = WidgetSettings(mode = WidgetFeedMode.SAVED, collectionName = "Drama")
+
+        assertEquals(
+            drama,
+            savedItemsForWidget(settings, favourites, mapOf("Action" to action, "Drama" to drama))
+        )
+    }
+
+    @Test
+    fun mixedFeedIncludesBothSourcesAndAlternatesWhenBothExist() {
+        val online = listOf(media("online-1", WidgetMediaKind.ARTWORK), media("online-2", WidgetMediaKind.VIDEO))
+        val saved = listOf(media("saved-1", WidgetMediaKind.ARTWORK), media("saved-2", WidgetMediaKind.ARTWORK))
+
+        val selected = selectWidgetMedia(WidgetFeedMode.MIXED, online, saved, Random(7))
+
+        assertEquals(4, selected.size)
+        assertTrue(selected[0].identity.startsWith("online"))
+        assertTrue(selected[1].identity.startsWith("saved"))
+        assertTrue(selected[2].identity.startsWith("online"))
+        assertTrue(selected[3].identity.startsWith("saved"))
+    }
+
+    @Test
+    fun animeWithVideoIdOffersArtworkAndItsRealYoutubeThumbnail() {
+        val anime = sampleAnime("42").copy(videoId = "abc123")
+
+        val media = widgetMediaForAnime(listOf(anime))
+
+        assertEquals(2, media.size)
+        assertEquals(WidgetMediaKind.ARTWORK, media[0].kind)
+        assertEquals(anime.imageUrl, media[0].imageUrl)
+        assertEquals("https://i.ytimg.com/vi/abc123/hqdefault.jpg", media[1].imageUrl)
+        assertEquals("https://www.youtube.com/watch?v=abc123", media[1].sourceUrl)
+    }
+
+    @Test
+    fun missingArtworkAndVideoDoNotCreateInventedMedia() {
+        val anime = sampleAnime("legacy").copy(imageUrl = "", coverUrl = "", canonicalUrl = "")
+
+        assertTrue(widgetMediaForAnime(listOf(anime)).isEmpty())
+    }
+
+    @Test
+    fun layoutsAdaptFromARealTwoByTwoMinimumToLargerWidthsAndHeights() {
+        assertEquals(WidgetSizePolicy.MIN_WIDTH_DP, 110)
+        assertEquals(WidgetSizePolicy.MIN_HEIGHT_DP, 110)
+        assertEquals(WidgetLayoutKind.SINGLE, widgetLayoutForSize(WidgetSizePolicy.MIN_WIDTH_DP, WidgetSizePolicy.MIN_HEIGHT_DP))
+        assertEquals(WidgetLayoutKind.TWO_HORIZONTAL, widgetLayoutForSize(180, 140))
+        assertEquals(WidgetLayoutKind.TWO_VERTICAL, widgetLayoutForSize(140, 180))
+        assertEquals(WidgetLayoutKind.GRID, widgetLayoutForSize(180, 180))
+        assertEquals(1, WidgetLayoutKind.SINGLE.tileCount)
+        assertEquals(4, WidgetLayoutKind.GRID.tileCount)
+    }
+
+    @Test
+    fun settingsMediaAndWorkNamesAreIsolatedByWidgetId() {
+        assertNotEquals(widgetSettingsKey(10), widgetSettingsKey(11))
+        assertNotEquals(widgetMediaKey(10), widgetMediaKey(11))
+        assertNotEquals(WidgetRefreshPolicy.periodicWorkName(10), WidgetRefreshPolicy.periodicWorkName(11))
+        assertNotEquals(WidgetRefreshPolicy.refreshWorkName(10), WidgetRefreshPolicy.refreshWorkName(11))
+    }
+
+    @Test
+    fun refreshPolicyDefaultsToThirtyMinutesAndRejectsUnsupportedIntervals() {
+        assertEquals(30, WidgetRefreshPolicy.DEFAULT_INTERVAL_MINUTES)
+        assertEquals(30, WidgetRefreshPolicy.intervalOrDefault(30))
+        assertEquals(60, WidgetRefreshPolicy.intervalOrDefault(60))
+        assertEquals(30, WidgetRefreshPolicy.intervalOrDefault(14))
+        assertEquals(30, WidgetRefreshPolicy.intervalOrDefault(45))
+        assertTrue(WidgetRefreshPolicy.DEFAULT_INTERVAL_MINUTES >= WidgetRefreshPolicy.MIN_INTERVAL_MINUTES)
+        assertFalse(WidgetRefreshPolicy.requiresNetwork(WidgetFeedMode.SAVED))
+        assertTrue(WidgetRefreshPolicy.requiresNetwork(WidgetFeedMode.AUTOMATIC))
+        assertTrue(WidgetRefreshPolicy.requiresNetwork(WidgetFeedMode.MIXED))
+        assertFalse(WidgetRefreshPolicy.shouldRun(WidgetSettings(paused = true), manualRefresh = false))
+        assertTrue(WidgetRefreshPolicy.shouldRun(WidgetSettings(paused = true), manualRefresh = true))
+    }
+
+    @Test
+    fun discoveryDefersWhenScreenIsOffBatterySaverIsOnOrThermalStatusIsSevere() {
+        assertTrue(shouldDeferWidgetDiscovery(false, false, 0, 3))
+        assertTrue(shouldDeferWidgetDiscovery(true, true, 0, 3))
+        assertTrue(shouldDeferWidgetDiscovery(true, false, 3, 3))
+        assertFalse(shouldDeferWidgetDiscovery(true, false, 2, 3))
+    }
+
+    @Test
+    fun transientFailuresRetryButPermanentAndRepositoryExhaustedFailuresStop() {
+        assertEquals(WidgetFailureDisposition.RETRY, widgetFailureDisposition(IOException("timeout"), 0))
+        assertEquals(WidgetFailureDisposition.STOP, widgetFailureDisposition(KitsuHttpException(404, "not found"), 0))
+        assertEquals(
+            WidgetFailureDisposition.PERIODIC_NEXT,
+            widgetFailureDisposition(KitsuRetryExhaustedException(IOException("timeout")), 0)
+        )
+        assertEquals(WidgetFailureDisposition.PERIODIC_NEXT, widgetFailureDisposition(IOException("timeout"), 2))
+        assertEquals(
+            WidgetFailureDisposition.PERIODIC_NEXT,
+            widgetFailureDisposition(IOException("wrapped", IllegalArgumentException("bad JSON")), 0)
+        )
+    }
+
+    @Test
+    fun repeatedProviderCallbacksKeepExistingScheduleAndSettingsChangesReplaceOnce() {
+        val settings = WidgetSettings()
+        val first = widgetSchedulePlan(null, settings, refreshNow = true)
+        val repeated = widgetSchedulePlan(first.signature, settings, refreshNow = true)
+        val changed = widgetSchedulePlan(first.signature, settings.copy(intervalMinutes = 60), refreshNow = true)
+
+        assertTrue(first.updatePeriodic)
+        assertTrue(first.enqueueRefresh)
+        assertFalse(repeated.updatePeriodic)
+        assertFalse(repeated.enqueueRefresh)
+        assertTrue(changed.updatePeriodic)
+        assertTrue(changed.enqueueRefresh)
+        assertTrue(changed.replaceRefresh)
+    }
+
+    @Test
+    fun refreshesSerializeForSameWidgetButRemainIndependentAcrossWidgets() = runBlocking {
+        val firstInside = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        val secondInside = CompletableDeferred<Unit>()
+        val first = async {
+            WidgetRefreshLocks.withWidgetLock(701) {
+                firstInside.complete(Unit)
+                releaseFirst.await()
+            }
+        }
+        firstInside.await()
+        val sameWidget = async {
+            WidgetRefreshLocks.withWidgetLock(701) { secondInside.complete(Unit) }
+        }
+        yield()
+        assertFalse(secondInside.isCompleted)
+
+        val otherWidget = async {
+            WidgetRefreshLocks.withWidgetLock(702) { "independent" }
+        }
+        assertEquals("independent", otherWidget.await())
+        releaseFirst.complete(Unit)
+        first.await()
+        sameWidget.await()
+        assertTrue(secondInside.isCompleted)
+    }
+
+    @Test
+    fun atomicImageWritePreservesPreviousFileOnFailureAndReplacesOnSuccess() {
+        val directory = Files.createTempDirectory("varesa-widget-atomic").toFile()
+        try {
+            val target = File(directory, "tile.jpg").apply { writeText("previous") }
+            assertFalse(writeFileAtomically(target) { output ->
+                output.write("partial".toByteArray())
+                false
+            })
+            assertEquals("previous", target.readText())
+            assertTrue(writeFileAtomically(target) { output ->
+                output.write("complete".toByteArray())
+                true
+            })
+            assertEquals("complete", target.readText())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun restorationPairsOnlyCorrespondingOldAndNewIds() {
+        assertEquals(
+            listOf(10 to 110, 11 to 111),
+            restoredWidgetPairs(intArrayOf(10, 11, 12), intArrayOf(110, 111))
+        )
+        assertEquals(
+            "widget-110-abc-slot-2.jpg",
+            restoredWidgetFileName("widget-10-abc-slot-2.jpg", oldId = 10, newId = 110)
+        )
+        assertTrue(restoredWidgetFileName("widget-110-slot-2.jpg", oldId = 10, newId = 110) == null)
+    }
+
+    @Test
+    fun deletedWidgetCannotPersistOrRenderAfterItIsNoLongerBound() {
+        assertTrue(widgetWriteAllowed(isBound = true, isRetired = false))
+        assertFalse(widgetWriteAllowed(isBound = false, isRetired = false))
+        assertFalse(widgetWriteAllowed(isBound = true, isRetired = true))
+    }
+
+    @Test
+    fun deletionWaitsForActiveImageCommitThenBlocksLaterCommits() {
+        val widgetId = 8701
+        WidgetMutationGate.activate(widgetId)
+        val writeStarted = CountDownLatch(1)
+        val allowWriteToFinish = CountDownLatch(1)
+        val deleteStarted = CountDownLatch(1)
+        val deleteFinished = CountDownLatch(1)
+        val worker = Thread {
+            WidgetMutationGate.withActive(widgetId, { true }) {
+                writeStarted.countDown()
+                allowWriteToFinish.await(2, TimeUnit.SECONDS)
+                "committed-before-delete"
+            }
+        }
+        worker.start()
+        assertTrue(writeStarted.await(2, TimeUnit.SECONDS))
+        val deletion = Thread {
+            deleteStarted.countDown()
+            WidgetMutationGate.retire(widgetId) { deleteFinished.countDown() }
+        }
+        deletion.start()
+        assertTrue(deleteStarted.await(2, TimeUnit.SECONDS))
+        assertFalse(deleteFinished.await(50, TimeUnit.MILLISECONDS))
+        allowWriteToFinish.countDown()
+        worker.join(2_000)
+        deletion.join(2_000)
+
+        assertEquals(0L, deleteFinished.count)
+        assertTrue(WidgetMutationGate.withActive(widgetId, { true }) { "must-not-write" } == null)
+    }
+
+    @Test
+    fun configureOnlyAcceptsDefaultLauncherOrPrivateInAppEntry() {
+        assertTrue(trustedWidgetConfigureCaller("launcher", "launcher", internalLaunch = false))
+        assertFalse(trustedWidgetConfigureCaller("other.app", "launcher", internalLaunch = false))
+        assertFalse(trustedWidgetConfigureCaller(null, "launcher", internalLaunch = false))
+        assertTrue(trustedWidgetConfigureCaller(null, null, internalLaunch = true))
+    }
+
+    private fun media(id: String, kind: WidgetMediaKind) = WidgetMedia(
+        identity = id,
+        animeId = id,
+        imageUrl = "https://images.example/$id.jpg",
+        sourceUrl = "https://kitsu.io/anime/$id",
+        kind = kind
+    )
+
+    private fun sampleAnime(id: String) = Anime(
+        id = id,
+        title = "Title $id",
+        description = "Synopsis",
+        genres = listOf("Action"),
+        year = "2024",
+        imageUrl = "https://images.example/$id-poster.jpg",
+        coverUrl = "https://images.example/$id-cover.jpg",
+        canonicalUrl = "https://kitsu.io/anime/$id"
+    )
+}

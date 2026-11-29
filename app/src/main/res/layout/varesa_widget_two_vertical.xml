@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:clipToOutline="true">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+        <ImageView android:id="@+id/widget_image_1" style="@style/WidgetArtworkTileVertical" android:contentDescription="@string/widget_artwork_source" />
+        <ImageView android:id="@+id/widget_image_2" style="@style/WidgetArtworkTileVertical" android:contentDescription="@string/widget_artwork_source" />
+    </LinearLayout>
+    <include layout="@layout/varesa_widget_controls" />
+</FrameLayout>

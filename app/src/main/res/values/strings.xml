@@ -1,4 +1,17 @@
 <resources>
     <string name="app_name">Varesa</string>
-    <string name="widget_description">Your Varesa saved anime collection</string>
+    <string name="widget_description">Varesa artwork discovery</string>
+    <string name="widget_refresh">Refresh widget artwork</string>
+    <string name="widget_pause_description">Pause automatic widget updates</string>
+    <string name="widget_resume">Resume automatic widget updates</string>
+    <string name="widget_settings">Widget settings</string>
+    <string name="widget_artwork_source">Open this anime on Kitsu</string>
+    <string name="widget_video_source">Open this video source on YouTube</string>
+    <string name="widget_config_title">Varesa widget</string>
+    <string name="widget_config_mode">Content source</string>
+    <string name="widget_config_collection">Saved collection</string>
+    <string name="widget_config_interval">Automatic refresh</string>
+    <string name="widget_config_paused">Pause automatic updates</string>
+    <string name="widget_config_save">Save widget</string>
+    <string name="widget_config_cancel">Cancel</string>
 </resources>

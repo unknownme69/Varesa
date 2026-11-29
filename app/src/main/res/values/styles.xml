@@ -1,0 +1,18 @@
+<resources>
+    <style name="WidgetArtworkTileHorizontal">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_margin">1dp</item>
+        <item name="android:background">#FF1D1B28</item>
+        <item name="android:scaleType">centerCrop</item>
+    </style>
+    <style name="WidgetArtworkTileVertical">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_margin">1dp</item>
+        <item name="android:background">#FF1D1B28</item>
+        <item name="android:scaleType">centerCrop</item>
+    </style>
+</resources>

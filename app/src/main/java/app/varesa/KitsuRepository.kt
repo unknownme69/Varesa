@@ -61,7 +61,7 @@ object KitsuRepository {
         try {
             val response = requestWithRetry(endpoint(query, sort, offset), client, waitBeforeRetry)
             if (response.statusCode !in 200..299) {
-                throw IOException(response.errorMessage())
+                throw KitsuHttpException(response.statusCode, response.errorMessage())
             }
 
             val page = parsePage(response.body)
@@ -104,14 +104,21 @@ object KitsuRepository {
         while (true) {
             try {
                 val response = requestSingleFlight(endpoint, client)
-                if (response.statusCode in 200..299 || !response.isRetryable || attempt >= MAX_ATTEMPTS) {
+                if (response.statusCode in 200..299 || !response.isRetryable) {
                     return response
+                }
+                if (attempt >= MAX_ATTEMPTS) {
+                    throw KitsuRetryExhaustedException(
+                        KitsuHttpException(response.statusCode, response.errorMessage())
+                    )
                 }
                 waitBeforeRetry(response.retryAfterMillis ?: backoffMillis(attempt))
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (exhausted: KitsuRetryExhaustedException) {
+                throw exhausted
             } catch (error: IOException) {
-                if (attempt >= MAX_ATTEMPTS) throw error
+                if (attempt >= MAX_ATTEMPTS) throw KitsuRetryExhaustedException(error)
                 waitBeforeRetry(backoffMillis(attempt))
             }
             attempt++
@@ -291,6 +298,11 @@ internal data class KitsuHttpResponse(
 internal fun interface KitsuHttpClient {
     suspend fun get(url: String): KitsuHttpResponse
 }
+
+internal class KitsuHttpException(val statusCode: Int, message: String) : IOException(message)
+
+internal class KitsuRetryExhaustedException(cause: Throwable) :
+    IOException(cause.message ?: "Kitsu request failed after its bounded retry policy.", cause)
 
 private class SharedRequestCancelledException(cause: Throwable) :
     IOException("The shared Kitsu request was cancelled before it completed.", cause)

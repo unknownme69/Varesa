@@ -23,17 +23,36 @@
 
         </activity>
 
+        <activity
+            android:name=".WidgetConfigureActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/widget_config_title"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+
+        <activity
+            android:name=".WidgetSettingsActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:label="@string/widget_config_title"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+
         <receiver
             android:name=".VaresaWidgetProvider"
             android:exported="true"
             android:permission="android.permission.BIND_APPWIDGET"
-            android:label="Varesa collection">
+            android:label="Varesa artwork">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.appwidget.action.APPWIDGET_RESTORED" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/varesa_widget_info" />
         </receiver>
+
+        <receiver
+            android:name=".WidgetControlReceiver"
+            android:exported="false" />
     </application>
 </manifest>
