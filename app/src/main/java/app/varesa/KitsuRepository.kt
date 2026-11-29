@@ -1,58 +1,152 @@
 package app.varesa
 
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.time.Duration
+import java.time.Instant
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.ConcurrentHashMap
 
 /** Public Kitsu catalogue reads; no API key or user account is needed. */
 object KitsuRepository {
     private const val BASE_URL = "https://kitsu.io/api/edge/anime"
-    private const val PAGE_SIZE = 24
+    internal const val PAGE_SIZE = 20
+    internal const val MAX_ATTEMPTS = 3
+    private const val MAX_RETRY_DELAY_MS = 30_000L
+    private val inFlightRequests = ConcurrentHashMap<String, CompletableDeferred<KitsuHttpResponse>>()
 
-    suspend fun fetchAnime(query: String, sort: String, store: VaresaStore, offset: Int = 0): CatalogState = withContext(Dispatchers.IO) {
-        val connection = URL(endpoint(query, sort, offset)).openConnection() as HttpURLConnection
+    suspend fun fetchAnime(
+        query: String,
+        sort: String,
+        store: VaresaStore,
+        offset: Int = 0,
+        existingItems: List<Anime> = emptyList()
+    ): CatalogState = withContext(Dispatchers.IO) {
+        loadPage(
+            query = query,
+            sort = sort,
+            offset = offset,
+            cachedItems = if (offset == 0) store.cachedCatalog(query, sort) else null,
+            existingItems = existingItems,
+            client = UrlConnectionKitsuClient,
+            waitBeforeRetry = { delay(it) },
+            saveItems = { store.saveCatalog(query, sort, it) }
+        )
+    }
+
+    internal suspend fun loadPage(
+        query: String,
+        sort: String,
+        offset: Int,
+        cachedItems: List<Anime>?,
+        existingItems: List<Anime> = emptyList(),
+        client: KitsuHttpClient,
+        waitBeforeRetry: suspend (Long) -> Unit = { delay(it) },
+        saveItems: (List<Anime>) -> Unit = {}
+    ): CatalogState {
+        require(offset >= 0) { "Page offset cannot be negative." }
+        require(offset % PAGE_SIZE == 0) { "Page offset must be a multiple of $PAGE_SIZE." }
+
         try {
-            connection.requestMethod = "GET"
-            connection.connectTimeout = 12_000
-            connection.readTimeout = 18_000
-            connection.setRequestProperty("Accept", "application/vnd.api+json")
-            connection.setRequestProperty("User-Agent", "VaresaAndroid/1.0 (anime discovery)")
-            val status = connection.responseCode
-            if (status !in 200..299) {
-                val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }?.let(::errorDetail)
-                throw IOException(
-                    when (status) {
-                        429 -> "Kitsu is receiving too many requests. Wait a moment, then retry."
-                        in 500..599 -> "Kitsu is temporarily unavailable. Please try again later."
-                        else -> detail ?: "Kitsu returned error $status."
-                    }
-                )
+            val response = requestWithRetry(endpoint(query, sort, offset), client, waitBeforeRetry)
+            if (response.statusCode !in 200..299) {
+                throw IOException(response.errorMessage())
             }
-            val pageItems = parseResponse(connection.inputStream.bufferedReader().use { it.readText() })
-            val items = if (offset == 0) pageItems else store.cachedCatalog(query, sort).orEmpty() + pageItems
-            store.saveCatalog(query, sort, items)
-            CatalogState(items = items, nextOffset = (offset + PAGE_SIZE).takeIf { pageItems.size >= PAGE_SIZE })
+
+            val page = parsePage(response.body)
+            val baseItems = if (offset == 0) emptyList() else existingItems
+            val items = deduplicate(baseItems + page.items)
+            saveItems(items)
+            return CatalogState(
+                items = items,
+                nextOffset = (offset + page.rawRecordCount).takeIf { page.rawRecordCount >= PAGE_SIZE }
+            )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            val cached = store.cachedCatalog(query, sort)
-            if (cached != null) {
-                CatalogState(
-                    items = cached,
+            if (offset > 0) {
+                return CatalogState(
+                    items = deduplicate(existingItems),
+                    error = error.message ?: "Could not load more titles. Check your connection and retry.",
+                    nextOffset = offset,
+                    retryOffset = offset
+                )
+            }
+            if (cachedItems != null) {
+                return CatalogState(
+                    items = deduplicate(cachedItems),
                     error = error.message ?: "Could not reach Kitsu. Showing the last saved catalogue.",
                     offline = true,
-                    nextOffset = null
+                    retryOffset = 0
                 )
-            } else {
-                throw IOException(error.message ?: "Could not reach Kitsu. Check your connection and retry.", error)
             }
-        } finally {
-            connection.disconnect()
+            throw IOException(error.message ?: "Could not reach Kitsu. Check your connection and retry.", error)
+        }
+    }
+
+    private suspend fun requestWithRetry(
+        endpoint: String,
+        client: KitsuHttpClient,
+        waitBeforeRetry: suspend (Long) -> Unit
+    ): KitsuHttpResponse {
+        var attempt = 1
+        while (true) {
+            try {
+                val response = requestSingleFlight(endpoint, client)
+                if (response.statusCode in 200..299 || !response.isRetryable || attempt >= MAX_ATTEMPTS) {
+                    return response
+                }
+                waitBeforeRetry(response.retryAfterMillis ?: backoffMillis(attempt))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: IOException) {
+                if (attempt >= MAX_ATTEMPTS) throw error
+                waitBeforeRetry(backoffMillis(attempt))
+            }
+            attempt++
+        }
+    }
+
+    private fun backoffMillis(attempt: Int): Long = minOf(500L * (1L shl (attempt - 1)), MAX_RETRY_DELAY_MS)
+
+    private suspend fun requestSingleFlight(url: String, client: KitsuHttpClient): KitsuHttpResponse {
+        while (true) {
+            val pending = CompletableDeferred<KitsuHttpResponse>()
+            val existing = inFlightRequests.putIfAbsent(url, pending)
+            if (existing != null) {
+                try {
+                    return existing.await()
+                } catch (_: SharedRequestCancelledException) {
+                    // The original caller left; this active caller can take over the request.
+                }
+                yield()
+                continue
+            }
+
+            try {
+                val response = client.get(url)
+                pending.complete(response)
+                return response
+            } catch (cancelled: CancellationException) {
+                pending.completeExceptionally(SharedRequestCancelledException(cancelled))
+                throw cancelled
+            } catch (error: Throwable) {
+                pending.completeExceptionally(error)
+                throw error
+            } finally {
+                inFlightRequests.remove(url, pending)
+            }
         }
     }
 
@@ -64,12 +158,14 @@ object KitsuRepository {
             "sort=${if (sort == "recent") "-startDate" else "popularityRank"}"
         )
         if (query.isNotBlank()) {
-            params += "filter%5Btext%5D=${URLEncoder.encode(query.trim(), "UTF-8")}" 
+            params += "filter%5Btext%5D=${URLEncoder.encode(query.trim(), "UTF-8")}"
         }
-        return "$BASE_URL?${params.joinToString("&")}" 
+        return "$BASE_URL?${params.joinToString("&")}"
     }
 
-    internal fun parseResponse(body: String): List<Anime> {
+    internal fun parseResponse(body: String): List<Anime> = parsePage(body).items
+
+    internal fun parsePage(body: String): ParsedAnimePage {
         val root = JSONObject(body)
         val included = root.optJSONArray("included")
         val genreNamesById = buildMap {
@@ -80,8 +176,8 @@ object KitsuRepository {
                 if (!name.isNullOrBlank() && name != "null") put(resource.optString("id"), name)
             }
         }
-        val data = root.optJSONArray("data") ?: return emptyList()
-        return buildList {
+        val data = root.optJSONArray("data") ?: return ParsedAnimePage(emptyList(), 0)
+        val parsedItems = buildList {
             for (index in 0 until data.length()) {
                 val item = data.optJSONObject(index) ?: continue
                 val attrs = item.optJSONObject("attributes") ?: continue
@@ -120,11 +216,26 @@ object KitsuRepository {
                 )
             }
         }
+        return ParsedAnimePage(parsedItems, data.length())
+    }
+
+    internal fun deduplicate(items: List<Anime>): List<Anime> {
+        val seenIds = HashSet<String>()
+        return items.filter { it.id.isNotBlank() && seenIds.add(it.id) }
     }
 
     private fun imageVariant(images: JSONObject?, primary: String, fallback: String): String =
         images?.optString(primary)?.takeIf { it.isNotBlank() && it != "null" }
             ?: images?.optString(fallback)?.takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+
+    private fun KitsuHttpResponse.errorMessage(): String {
+        val detail = errorDetail(body)
+        return when (statusCode) {
+            429 -> "Kitsu is receiving too many requests. Wait a moment, then retry."
+            in 500..599 -> "Kitsu is temporarily unavailable. Please try again later."
+            else -> detail ?: "Kitsu returned error $statusCode."
+        }
+    }
 
     private fun errorDetail(body: String): String? = try {
         val errors = JSONObject(body).optJSONArray("errors")
@@ -132,4 +243,54 @@ object KitsuRepository {
     } catch (_: Exception) {
         null
     }
+
+    private val KitsuHttpResponse.isRetryable: Boolean
+        get() = statusCode == 429 || statusCode in 500..599
+
+    private object UrlConnectionKitsuClient : KitsuHttpClient {
+        override suspend fun get(url: String): KitsuHttpResponse = withContext(Dispatchers.IO) {
+            runInterruptible {
+                val connection = URL(url).openConnection() as HttpURLConnection
+                try {
+                    connection.requestMethod = "GET"
+                    connection.connectTimeout = 12_000
+                    connection.readTimeout = 18_000
+                    connection.setRequestProperty("Accept", "application/vnd.api+json")
+                    connection.setRequestProperty("User-Agent", "VaresaAndroid/1.0 (anime discovery)")
+                    val status = connection.responseCode
+                    val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                    val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    KitsuHttpResponse(status, body, connection.getHeaderField("Retry-After"))
+                } finally {
+                    connection.disconnect()
+                }
+            }
+        }
+    }
 }
+
+internal data class ParsedAnimePage(val items: List<Anime>, val rawRecordCount: Int)
+
+internal data class KitsuHttpResponse(
+    val statusCode: Int,
+    val body: String,
+    val retryAfter: String? = null
+) {
+    val retryAfterMillis: Long?
+        get() = retryAfter?.let { value ->
+            value.toLongOrNull()?.coerceIn(0L, 30L)?.times(1_000L)
+                ?: try {
+                    val retryAt = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant()
+                    Duration.between(Instant.now(), retryAt).toMillis().coerceIn(0L, 30_000L)
+                } catch (_: Exception) {
+                    null
+                }
+        }
+}
+
+internal fun interface KitsuHttpClient {
+    suspend fun get(url: String): KitsuHttpResponse
+}
+
+private class SharedRequestCancelledException(cause: Throwable) :
+    IOException("The shared Kitsu request was cancelled before it completed.", cause)

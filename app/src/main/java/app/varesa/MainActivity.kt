@@ -143,40 +143,117 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
     var viewingAnime by remember { mutableStateOf<Anime?>(null) }
     var viewingImageOnly by remember { mutableStateOf(false) }
     var refreshKey by remember { mutableIntStateOf(0) }
+    var catalogRetryKey by remember { mutableIntStateOf(0) }
     var catalogOffset by remember { mutableIntStateOf(0) }
+    var catalogFirstPagePending by remember { mutableStateOf(true) }
     var catalog by remember { mutableStateOf(CatalogState()) }
+    var catalogLoadedKey by remember { mutableStateOf<String?>(null) }
     var gallery by remember { mutableStateOf(CatalogState()) }
+    var galleryOffset by remember { mutableIntStateOf(0) }
+    var galleryLoadedSort by remember { mutableStateOf<String?>(null) }
+    var galleryLoadedOffset by remember { mutableIntStateOf(-1) }
+    var galleryLoadedRefresh by remember { mutableIntStateOf(-1) }
+    var galleryLoadedRetry by remember { mutableIntStateOf(-1) }
 
     LaunchedEffect(widgetNavigationRequest) {
         if (widgetNavigationRequest > 0) selectedTab = AppTab.Saved.name
     }
 
-    LaunchedEffect(search, refreshKey, catalogSort, catalogOffset) {
+    LaunchedEffect(catalog.items, genreFilter) {
+        if (genreFilter != "All" && catalog.items.none { genreFilter in it.genres }) {
+            genreFilter = "All"
+        }
+    }
+
+    LaunchedEffect(search, refreshKey, catalogRetryKey, catalogSort, catalogOffset) {
         if (catalogOffset == 0 && search.isNotBlank()) delay(450)
-        catalog = if (catalogOffset == 0) CatalogState(loading = true) else catalog.copy(loading = true, error = null, offline = false)
+        val requestKey = "$search\u0000$catalogSort"
+        val sameCatalogue = catalogLoadedKey == requestKey
+        if (catalogOffset == 0) {
+            catalog = CatalogState(
+                items = if (sameCatalogue) catalog.items else emptyList(),
+                loading = true,
+                nextOffset = if (sameCatalogue) catalog.nextOffset else null,
+                retryOffset = null
+            )
+        } else {
+            catalog = catalog.copy(loading = true, error = null, offline = false, retryOffset = null)
+        }
         try {
-            catalog = KitsuRepository.fetchAnime(search, catalogSort, store, catalogOffset).copy(loading = false)
+            val result = KitsuRepository.fetchAnime(
+                search,
+                catalogSort,
+                store,
+                catalogOffset,
+                existingItems = if (catalogOffset == 0) emptyList() else catalog.items
+            )
+            catalogLoadedKey = requestKey
+            catalog = if (catalogOffset == 0 && sameCatalogue && result.offline && catalog.items.isNotEmpty()) {
+                catalog.copy(loading = false, error = result.error, offline = true, retryOffset = result.retryOffset)
+            } else {
+                result.copy(loading = false)
+            }
+            catalogFirstPagePending = false
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             catalog = if (catalogOffset == 0) {
-                CatalogState(error = error.message ?: "Could not load the catalogue.")
+                firstPageLoadFailure(
+                    current = catalog,
+                    error = error.message ?: "Could not load the catalogue.",
+                    preserveDisplayedResults = sameCatalogue
+                )
             } else {
-                catalog.copy(loading = false, error = error.message ?: "Could not load more titles.")
+                catalog.copy(loading = false, error = error.message ?: "Could not load more titles.", retryOffset = catalogOffset)
             }
+            catalogFirstPagePending = false
         }
     }
 
     var galleryRefresh by remember { mutableIntStateOf(0) }
-    LaunchedEffect(galleryRefresh, catalogSort, selectedTab) {
+    var galleryRetryKey by remember { mutableIntStateOf(0) }
+    LaunchedEffect(galleryRefresh, galleryRetryKey, catalogSort, selectedTab, galleryOffset) {
         if (selectedTab != AppTab.Gallery.name) return@LaunchedEffect
-        gallery = gallery.copy(loading = true, error = null, offline = false)
+        if (galleryLoadedSort == catalogSort && galleryLoadedOffset == galleryOffset &&
+            galleryLoadedRefresh == galleryRefresh && galleryLoadedRetry == galleryRetryKey
+        ) {
+            return@LaunchedEffect
+        }
+        val sameGallerySort = galleryLoadedSort == catalogSort
+        gallery = gallery.copy(
+            items = if (sameGallerySort) gallery.items else emptyList(),
+            loading = true,
+            error = null,
+            offline = false,
+            nextOffset = if (sameGallerySort) gallery.nextOffset else null,
+            retryOffset = null
+        )
         try {
-            gallery = KitsuRepository.fetchAnime("", catalogSort, store).copy(loading = false)
+            val result = KitsuRepository.fetchAnime(
+                "",
+                catalogSort,
+                store,
+                galleryOffset,
+                existingItems = if (galleryOffset == 0) emptyList() else gallery.items
+            )
+            galleryLoadedSort = catalogSort
+            galleryLoadedOffset = galleryOffset
+            galleryLoadedRefresh = galleryRefresh
+            galleryLoadedRetry = galleryRetryKey
+            gallery = if (galleryOffset == 0 && result.offline && gallery.items.isNotEmpty()) {
+                gallery.copy(loading = false, error = result.error, offline = true, retryOffset = result.retryOffset)
+            } else {
+                result.copy(loading = false)
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            gallery = CatalogState(error = error.message ?: "Could not load gallery artwork.")
+            gallery = gallery.copy(
+                items = if (sameGallerySort) gallery.items else emptyList(),
+                loading = false,
+                error = error.message ?: "Could not load gallery artwork.",
+                retryOffset = galleryOffset
+            )
         }
     }
 
@@ -224,17 +301,36 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                 AppTab.Discover -> DiscoverPage(
                     search = search,
                     onSearch = { value ->
-                        if (value != search) catalogOffset = 0
+                        if (value != search) {
+                            catalogFirstPagePending = true
+                            catalogOffset = 0
+                        }
                         search = value
                     },
-                    genres = catalog.items.flatMap { it.genres }.distinct().take(12),
+                    genres = genreChipOptions(catalog.items, genreFilter),
                     favouriteGenres = savedAnime.flatMap { it.genres }.distinct(),
                     selectedGenre = genreFilter,
                     onGenre = { genreFilter = it },
                     state = catalog,
+                    canLoadMore = canLoadMoreCatalog(
+                        state = catalog,
+                        activeCatalogKey = "$search\u0000$catalogSort",
+                        displayedCatalogKey = catalogLoadedKey,
+                        firstPagePending = catalogFirstPagePending
+                    ),
                     savedIds = savedAnime.map { it.id }.toSet(),
-                    onRefresh = { catalogOffset = 0; refreshKey++ },
-                    onLoadMore = { catalogOffset = it },
+                    onRefresh = { catalogFirstPagePending = true; catalogOffset = 0; refreshKey++ },
+                    onLoadMore = { offset ->
+                        if (catalog.nextOffset == offset && canLoadMoreCatalog(
+                                state = catalog,
+                                activeCatalogKey = "$search\u0000$catalogSort",
+                                displayedCatalogKey = catalogLoadedKey,
+                                firstPagePending = catalogFirstPagePending
+                            )
+                        ) {
+                            if (catalogOffset == offset) catalogRetryKey++ else catalogOffset = offset
+                        }
+                    },
                     onSave = { anime ->
                         savedAnime = store.toggleSaved(anime)
                         WidgetUpdater.update(context, savedAnime)
@@ -249,7 +345,12 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                 )
                 AppTab.Gallery -> GalleryPage(
                     state = gallery,
-                    onRefresh = { galleryRefresh++ },
+                    onRefresh = { galleryOffset = 0; galleryRefresh++ },
+                    onLoadMore = { offset ->
+                        if (!gallery.loading) {
+                            if (galleryOffset == offset) galleryRetryKey++ else galleryOffset = offset
+                        }
+                    },
                     savedIds = savedAnime.map { it.id }.toSet(),
                     onToggleSaved = { anime ->
                         savedAnime = store.toggleSaved(anime)
@@ -263,7 +364,7 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                 AppTab.Videos -> VideosPage(
                     query = videoSearch,
                     onQuery = { videoSearch = it },
-                    onSearch = { openYoutube(context, it) },
+                    onSearch = { openYoutube(context) },
                     onOpenVideo = { openUrl(context, it) },
                     anime = catalog.items,
                     modifier = Modifier.fillMaxSize().padding(padding),
@@ -292,9 +393,24 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                     darkMode = darkMode,
                     onDarkMode = { darkMode = it; store.darkMode = it },
                     catalogSort = catalogSort,
-                    onCatalogSort = { catalogSort = it; catalogOffset = 0; store.catalogSort = it },
+                    onCatalogSort = {
+                        if (catalogSort != it || catalogOffset != 0) {
+                            catalogFirstPagePending = true
+                            catalogOffset = 0
+                        }
+                        catalogSort = it
+                        galleryOffset = 0
+                        store.catalogSort = it
+                    },
                     compactCards = compactCards,
-                    onClearCache = { store.clearCatalogCache(); catalogOffset = 0; refreshKey++; galleryRefresh++ },
+                    onClearCache = {
+                        store.clearCatalogCache()
+                        catalogFirstPagePending = true
+                        catalogOffset = 0
+                        galleryOffset = 0
+                        refreshKey++
+                        galleryRefresh++
+                    },
                     onCompactCards = { compactCards = it; store.compactCards = it },
                     modifier = Modifier.fillMaxSize().padding(padding),
                     panel = panel,
@@ -364,6 +480,7 @@ private fun DiscoverPage(
     selectedGenre: String,
     onGenre: (String) -> Unit,
     state: CatalogState,
+    canLoadMore: Boolean,
     savedIds: Set<String>,
     onRefresh: () -> Unit,
     onSave: (Anime) -> Unit,
@@ -376,12 +493,13 @@ private fun DiscoverPage(
     muted: Color,
     modifier: Modifier = Modifier
 ) {
-    val filtered = state.items.filter { selectedGenre == "All" || selectedGenre in it.genres }
-    val recommendations = state.items
+    val activeGenre = effectiveGenreFilter(selectedGenre, genres)
+    val filtered = filterAnimeByGenre(state.items, activeGenre)
+    val recommendations = filtered
         .filter { it.id !in savedIds }
         .sortedByDescending { anime -> anime.genres.count { it in favouriteGenres } }
         .take(6)
-    val nextOffset = state.nextOffset
+    val nextOffset = state.nextOffset?.takeIf { canLoadMore }
     LazyColumn(
         modifier = modifier.padding(horizontal = 18.dp).imePadding(),
         contentPadding = PaddingValues(top = 22.dp, bottom = 24.dp),
@@ -412,9 +530,9 @@ private fun DiscoverPage(
         }
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                FilterChip(selectedGenre == "All", { onGenre("All") }, label = { Text("All") })
+                FilterChip(activeGenre == "All", { onGenre("All") }, label = { Text("All") })
                 genres.forEach { genre ->
-                    FilterChip(selectedGenre == genre, { onGenre(genre) }, label = { Text(genre) })
+                    FilterChip(activeGenre == genre, { onGenre(genre) }, label = { Text(genre) })
                 }
             }
         }
@@ -457,7 +575,14 @@ private fun DiscoverPage(
             Text("Offline · showing the last saved catalogue", color = muted, fontSize = 12.sp)
         }
         if (state.error != null) item {
-            ErrorCard(state.error, panel, text, muted, onRefresh)
+            val retry: () -> Unit = if (state.retryOffset != null && state.retryOffset > 0) {
+                val retryOffset = state.retryOffset
+                val retryAction: () -> Unit = { onLoadMore(retryOffset) }
+                retryAction
+            } else {
+                onRefresh
+            }
+            ErrorCard(state.error, panel, text, muted, retry)
         }
         items(filtered, key = { it.id }) { anime ->
             AnimeCard(
@@ -488,6 +613,7 @@ private fun DiscoverPage(
 private fun GalleryPage(
     state: CatalogState,
     onRefresh: () -> Unit,
+    onLoadMore: (Int) -> Unit,
     savedIds: Set<String>,
     onToggleSaved: (Anime) -> Unit,
     onOpen: (Anime) -> Unit,
@@ -501,6 +627,22 @@ private fun GalleryPage(
             TextButton(onClick = onRefresh) { Text("Refresh") }
         }
         if (state.offline) Text("Offline · showing saved artwork entries", color = muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+        if (state.error != null && state.items.isNotEmpty()) {
+            val retry: () -> Unit = if (state.retryOffset != null && state.retryOffset > 0) {
+                val retryOffset = state.retryOffset
+                val retryAction: () -> Unit = { onLoadMore(retryOffset) }
+                retryAction
+            } else {
+                onRefresh
+            }
+            ErrorCard(
+                state.error,
+                MaterialTheme.colorScheme.surface,
+                text,
+                muted,
+                retry
+            )
+        }
         when {
             state.loading && state.items.isEmpty() -> LoadingMessage("Loading artwork...", muted)
             state.error != null && state.items.isEmpty() -> ErrorCard(state.error, MaterialTheme.colorScheme.surface, text, muted, onRefresh)
@@ -532,6 +674,15 @@ private fun GalleryPage(
                         }
                     }
                 }
+            }
+        }
+        state.nextOffset?.takeIf { !state.loading }?.let { nextOffset ->
+            Button(
+                onClick = { onLoadMore(nextOffset) },
+                enabled = !state.loading,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+            ) {
+                Text(if (state.loading) "Loading more artwork..." else "Load more artwork")
             }
         }
         Attribution(muted)
@@ -1035,10 +1186,8 @@ private fun openUrl(context: Context, url: String) {
     launchExternal(context, Uri.parse(url))
 }
 
-private fun openYoutube(context: Context, query: String) {
-    if (query.isBlank()) return
-    val url = Uri.parse("https://www.youtube.com/results?search_query=${Uri.encode(query.trim())}")
-    launchExternal(context, url)
+private fun openYoutube(context: Context) {
+    launchExternal(context, Uri.parse(youtubeSearchUrl()))
 }
 
 private fun launchExternal(context: Context, uri: Uri) {
