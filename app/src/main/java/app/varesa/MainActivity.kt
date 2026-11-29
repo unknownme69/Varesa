@@ -1,608 +1,1051 @@
-
 package app.varesa
 
+import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
+import androidx.core.view.WindowCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
-import kotlinx.coroutines.Dispatchers
+import coil.request.ImageRequest
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
+import kotlinx.coroutines.CancellationException
 
-private val Violet = Color(0xFFB58AFF)
-private val DarkBackground = Color(0xFF101016)
-private val DarkPanel = Color(0xFF1D1B28)
-private val LightBackground = Color(0xFFF5F1FA)
-private val LightPanel = Color.White
+private val VaresaViolet = Color(0xFFB58AFF)
+private val Night = Color(0xFF101016)
+private val NightPanel = Color(0xFF1D1B28)
+private val Day = Color(0xFFF5F1FA)
+private val DayPanel = Color.White
 
-data class Anime(
-    val malId: Int,
-    val title: String,
-    val genre: String,
-    val year: String,
-    val description: String,
-    val imageUrl: String,
-    val malUrl: String
-)
-
-object AnimeRepository {
-    suspend fun fetchAnime(query: String): List<Anime> =
-        withContext(Dispatchers.IO) {
-            val encoded = URLEncoder.encode(query.trim(), "UTF-8")
-            val endpoint = if (query.isBlank()) {
-                "https://api.jikan.moe/v4/top/anime?limit=20"
-            } else {
-                "https://api.jikan.moe/v4/anime?q=$encoded&limit=20"
-            }
-
-            val connection =
-                URL(endpoint).openConnection() as HttpURLConnection
-
-            try {
-                connection.requestMethod = "GET"
-                connection.connectTimeout = 12000
-                connection.readTimeout = 15000
-                connection.setRequestProperty("Accept", "application/json")
-
-                val status = connection.responseCode
-                if (status !in 200..299) {
-                    throw IllegalStateException(
-                        if (status == 429) {
-                            "Anime service is busy. Wait a little and refresh."
-                        } else {
-                            "Anime service returned error $status."
-                        }
-                    )
-                }
-
-                val body = connection.inputStream
-                    .bufferedReader()
-                    .use { it.readText() }
-
-                val results = JSONObject(body)
-                    .optJSONArray("data")
-                    ?: return@withContext emptyList()
-
-                buildList {
-                    for (i in 0 until results.length()) {
-                        val item = results.optJSONObject(i) ?: continue
-
-                        val title = item.optString("title_english")
-                            .takeIf { it.isNotBlank() && it != "null" }
-                            ?: item.optString("title")
-
-                        if (title.isBlank() || title == "null") continue
-
-                        val genres = item.optJSONArray("genres")
-                        val genreNames = mutableListOf<String>()
-
-                        if (genres != null) {
-                            for (g in 0 until genres.length()) {
-                                val name = genres.optJSONObject(g)
-                                    ?.optString("name")
-
-                                if (!name.isNullOrBlank() && name != "null") {
-                                    genreNames.add(name)
-                                }
-                            }
-                        }
-
-                        val image = item.optJSONObject("images")
-                            ?.optJSONObject("jpg")
-                            ?.optString("large_image_url")
-                            ?.takeIf { !it.isNullOrBlank() && it != "null" }
-                            ?: ""
-
-                        val year = item.optJSONObject("aired")
-                            ?.optJSONObject("prop")
-                            ?.optJSONObject("from")
-                            ?.optInt("year", 0) ?: 0
-
-                        add(
-                            Anime(
-                                malId = item.optInt("mal_id"),
-                                title = title,
-                                genre = genreNames.joinToString(", ")
-                                    .ifBlank { "Anime" },
-                                year = if (year > 0) year.toString()
-                                    else "Year unknown",
-                                description = item.optString("synopsis")
-                                    .takeIf {
-                                        !it.isNullOrBlank() && it != "null"
-                                    } ?: "No synopsis is available yet.",
-                                imageUrl = image,
-                                malUrl = item.optString("url")
-                            )
-                        )
-                    }
-                }
-            } finally {
-                connection.disconnect()
-            }
-        }
+private enum class AppTab(val title: String, val symbol: String) {
+    Discover("Discover", "⌕"),
+    Gallery("Gallery", "▧"),
+    Videos("Videos", "▷"),
+    Saved("Saved", "♡"),
+    Settings("Settings", "⚙")
 }
 
 class MainActivity : ComponentActivity() {
+    private var widgetNavigationRequest by mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            VaresaApp()
+        enableEdgeToEdge()
+        if (intent.getBooleanExtra(VaresaWidgetProvider.EXTRA_OPEN_SAVED, false)) {
+            widgetNavigationRequest = 1
+        }
+        setContent { VaresaApp(widgetNavigationRequest) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(VaresaWidgetProvider.EXTRA_OPEN_SAVED, false)) {
+            widgetNavigationRequest++
         }
     }
 }
 
 @Composable
-fun VaresaApp() {
+private fun VaresaApp(widgetNavigationRequest: Int) {
     val context = LocalContext.current
-    val prefs = remember {
-        context.getSharedPreferences("varesa_preferences", 0)
-    }
-
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var darkMode by remember {
-        mutableStateOf(prefs.getBoolean("dark", true))
-    }
-    var genshinEnabled by remember {
-        mutableStateOf(prefs.getBoolean("genshin", true))
-    }
-    var search by remember { mutableStateOf("") }
-    var selectedGenre by remember { mutableStateOf("All") }
-
-    var saved by remember {
-        mutableStateOf(
-            prefs.getStringSet("saved", emptySet())?.toSet() ?: emptySet()
-        )
-    }
-
-    var animeItems by remember { mutableStateOf<List<Anime>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val view = LocalView.current
+    val store = remember { VaresaStore(context) }
+    var selectedTab by rememberSaveable { mutableStateOf(if (widgetNavigationRequest > 0) AppTab.Saved.name else AppTab.Discover.name) }
+    var darkMode by remember { mutableStateOf(store.darkMode) }
+    var catalogSort by remember { mutableStateOf(store.catalogSort) }
+    var compactCards by remember { mutableStateOf(store.compactCards) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var videoSearch by rememberSaveable { mutableStateOf("") }
+    var genreFilter by rememberSaveable { mutableStateOf("All") }
+    var savedAnime by remember { mutableStateOf(store.savedAnime) }
+    var collections by remember { mutableStateOf(store.collections) }
+    var collectionDialogAnime by remember { mutableStateOf<Anime?>(null) }
+    var showCreateCollection by remember { mutableStateOf(false) }
+    var viewingAnime by remember { mutableStateOf<Anime?>(null) }
+    var viewingImageOnly by remember { mutableStateOf(false) }
     var refreshKey by remember { mutableIntStateOf(0) }
+    var catalogOffset by remember { mutableIntStateOf(0) }
+    var catalog by remember { mutableStateOf(CatalogState()) }
+    var gallery by remember { mutableStateOf(CatalogState()) }
 
-    LaunchedEffect(search, refreshKey) {
-        delay(if (search.isBlank()) 0 else 650)
-        loading = true
-        error = null
-
-        try {
-            animeItems = AnimeRepository.fetchAnime(search)
-        } catch (e: Exception) {
-            error = e.message ?: "Unable to load anime right now."
-        }
-
-        loading = false
+    LaunchedEffect(widgetNavigationRequest) {
+        if (widgetNavigationRequest > 0) selectedTab = AppTab.Saved.name
     }
 
-    val background = if (darkMode) DarkBackground else LightBackground
-    val panel = if (darkMode) DarkPanel else LightPanel
-    val textColor = if (darkMode) Color.White else Color(0xFF24202D)
+    LaunchedEffect(search, refreshKey, catalogSort, catalogOffset) {
+        if (catalogOffset == 0 && search.isNotBlank()) delay(450)
+        catalog = if (catalogOffset == 0) CatalogState(loading = true) else catalog.copy(loading = true, error = null, offline = false)
+        try {
+            catalog = KitsuRepository.fetchAnime(search, catalogSort, store, catalogOffset).copy(loading = false)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            catalog = if (catalogOffset == 0) {
+                CatalogState(error = error.message ?: "Could not load the catalogue.")
+            } else {
+                catalog.copy(loading = false, error = error.message ?: "Could not load more titles.")
+            }
+        }
+    }
+
+    var galleryRefresh by remember { mutableIntStateOf(0) }
+    LaunchedEffect(galleryRefresh, catalogSort, selectedTab) {
+        if (selectedTab != AppTab.Gallery.name) return@LaunchedEffect
+        gallery = gallery.copy(loading = true, error = null, offline = false)
+        try {
+            gallery = KitsuRepository.fetchAnime("", catalogSort, store).copy(loading = false)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            gallery = CatalogState(error = error.message ?: "Could not load gallery artwork.")
+        }
+    }
+
+    val selected = AppTab.values().firstOrNull { it.name == selectedTab } ?: AppTab.Discover
+    val background = if (darkMode) Night else Day
+    val panel = if (darkMode) NightPanel else DayPanel
+    val text = if (darkMode) Color.White else Color(0xFF24202D)
     val muted = if (darkMode) Color(0xFFAAA5B8) else Color(0xFF777080)
 
-    val genres = listOf("All", "Action", "Fantasy", "Isekai", "Comedy")
+    SideEffect {
+        val activity = context as? ComponentActivity
+        if (activity != null) {
+            WindowCompat.getInsetsController(activity.window, view).apply {
+                isAppearanceLightStatusBars = !darkMode && !viewingImageOnly
+                isAppearanceLightNavigationBars = !darkMode && !viewingImageOnly
+            }
+        }
+    }
 
     MaterialTheme(
         colorScheme = if (darkMode) {
-            darkColorScheme(
-                primary = Violet,
-                background = background,
-                surface = panel,
-                onSurface = textColor
-            )
+            darkColorScheme(primary = VaresaViolet, background = background, surface = panel, onSurface = text)
         } else {
-            lightColorScheme(
-                primary = Color(0xFF8050C8),
-                background = background,
-                surface = panel,
-                onSurface = textColor
-            )
+            lightColorScheme(primary = Color(0xFF8050C8), background = background, surface = panel, onSurface = text)
         }
     ) {
         Scaffold(
+            modifier = Modifier.fillMaxSize(),
             containerColor = background,
+            contentWindowInsets = WindowInsets.safeDrawing,
             bottomBar = {
                 NavigationBar(containerColor = panel) {
-                    val names = listOf(
-                        "Discover", "Gallery", "Videos", "Saved", "Settings"
-                    )
-                    val symbols = listOf("⌕", "▧", "▷", "♡", "⚙")
-
-                    names.forEachIndexed { index, name ->
+                    AppTab.values().forEach { tab ->
                         NavigationBarItem(
-                            selected = selectedTab == index,
-                            onClick = { selectedTab = index },
-                            icon = {
-                                Text(symbols[index], fontSize = 21.sp)
-                            },
-                            label = { Text(name, fontSize = 10.sp) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Violet,
-                                selectedTextColor = Violet,
-                                indicatorColor = Violet.copy(alpha = 0.15f)
-                            )
+                            selected = selected == tab,
+                            onClick = { selectedTab = tab.name },
+                            icon = { Text(tab.symbol, fontSize = 21.sp) },
+                            label = { Text(tab.title, fontSize = 10.sp) }
                         )
                     }
                 }
             }
         ) { padding ->
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-            ) {
-                when (selectedTab) {
-                    0 -> DiscoverPage(
-                        search = search,
-                        onSearch = { search = it },
-                        selectedGenre = selectedGenre,
-                        onGenre = { selectedGenre = it },
-                        genres = genres,
-                        animeItems = animeItems,
-                        loading = loading,
-                        error = error,
-                        onRefresh = { refreshKey++ },
-                        saved = saved,
-                        onSave = { title ->
-                            saved = if (title in saved) {
-                                saved - title
-                            } else {
-                                saved + title
-                            }
-                            prefs.edit().putStringSet("saved", saved).apply()
-                        },
-                        panel = panel,
-                        textColor = textColor,
-                        muted = muted
-                    )
-
-                    1 -> GalleryPage(
-                        genshinEnabled, panel, textColor, muted
-                    )
-
-                    2 -> VideosPage(panel, textColor, muted)
-
-                    3 -> SavedPage(
-                        saved = saved,
-                        onRemove = { title ->
-                            saved = saved - title
-                            prefs.edit().putStringSet("saved", saved).apply()
-                        },
-                        panel = panel,
-                        textColor = textColor,
-                        muted = muted
-                    )
-
-                    4 -> SettingsPage(
-                        darkMode = darkMode,
-                        onDarkMode = {
-                            darkMode = it
-                            prefs.edit().putBoolean("dark", it).apply()
-                        },
-                        genshinEnabled = genshinEnabled,
-                        onGenshin = {
-                            genshinEnabled = it
-                            prefs.edit().putBoolean("genshin", it).apply()
-                        },
-                        panel = panel,
-                        textColor = textColor,
-                        muted = muted
-                    )
-                }
+            when (selected) {
+                AppTab.Discover -> DiscoverPage(
+                    search = search,
+                    onSearch = { value ->
+                        if (value != search) catalogOffset = 0
+                        search = value
+                    },
+                    genres = catalog.items.flatMap { it.genres }.distinct().take(12),
+                    favouriteGenres = savedAnime.flatMap { it.genres }.distinct(),
+                    selectedGenre = genreFilter,
+                    onGenre = { genreFilter = it },
+                    state = catalog,
+                    savedIds = savedAnime.map { it.id }.toSet(),
+                    onRefresh = { catalogOffset = 0; refreshKey++ },
+                    onLoadMore = { catalogOffset = it },
+                    onSave = { anime ->
+                        savedAnime = store.toggleSaved(anime)
+                        WidgetUpdater.update(context, savedAnime)
+                    },
+                    onOpen = { viewingAnime = it; viewingImageOnly = false },
+                    onAddToCollection = { collectionDialogAnime = it },
+                    compactCards = compactCards,
+                    panel = panel,
+                    text = text,
+                    muted = muted,
+                    modifier = Modifier.fillMaxSize().padding(padding)
+                )
+                AppTab.Gallery -> GalleryPage(
+                    state = gallery,
+                    onRefresh = { galleryRefresh++ },
+                    savedIds = savedAnime.map { it.id }.toSet(),
+                    onToggleSaved = { anime ->
+                        savedAnime = store.toggleSaved(anime)
+                        WidgetUpdater.update(context, savedAnime)
+                    },
+                    onOpen = { viewingAnime = it; viewingImageOnly = false },
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    text = text,
+                    muted = muted
+                )
+                AppTab.Videos -> VideosPage(
+                    query = videoSearch,
+                    onQuery = { videoSearch = it },
+                    onSearch = { openYoutube(context, it) },
+                    onOpenVideo = { openUrl(context, it) },
+                    anime = catalog.items,
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    text = text,
+                    muted = muted,
+                    panel = panel
+                )
+                AppTab.Saved -> SavedPage(
+                    saved = savedAnime,
+                    onRemove = { anime ->
+                        savedAnime = store.toggleSaved(anime)
+                        WidgetUpdater.update(context, savedAnime)
+                    },
+                    onOpen = { viewingAnime = it; viewingImageOnly = false },
+                    collections = collections,
+                    onAddToCollection = { collectionDialogAnime = it },
+                    onCreateCollection = { showCreateCollection = true },
+                    onDeleteCollection = { name -> collections = store.deleteCollection(name) },
+                    onRemoveFromCollection = { name, anime -> collections = store.removeFromCollection(name, anime.id) },
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    text = text,
+                    muted = muted,
+                    panel = panel
+                )
+                AppTab.Settings -> SettingsPage(
+                    darkMode = darkMode,
+                    onDarkMode = { darkMode = it; store.darkMode = it },
+                    catalogSort = catalogSort,
+                    onCatalogSort = { catalogSort = it; catalogOffset = 0; store.catalogSort = it },
+                    compactCards = compactCards,
+                    onClearCache = { store.clearCatalogCache(); catalogOffset = 0; refreshKey++; galleryRefresh++ },
+                    onCompactCards = { compactCards = it; store.compactCards = it },
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    panel = panel,
+                    text = text,
+                    muted = muted
+                )
             }
+        }
+
+        viewingAnime?.let { anime ->
+            AnimeDetailDialog(
+                anime = anime,
+                imageOnly = viewingImageOnly,
+                onViewImage = { viewingImageOnly = true },
+                onDismiss = { viewingAnime = null; viewingImageOnly = false },
+                onOpenSource = { openUrl(context, anime.canonicalUrl) },
+                isSaved = savedAnime.any { it.id == anime.id },
+                onToggleSaved = {
+                    savedAnime = store.toggleSaved(anime)
+                    WidgetUpdater.update(context, savedAnime)
+                },
+                onAddToCollection = { collectionDialogAnime = anime }
+            )
+        }
+
+        if (showCreateCollection) {
+            CreateCollectionDialog(
+                existingNames = collections.keys,
+                onDismiss = { showCreateCollection = false },
+                onCreate = { name ->
+                    if (store.createCollection(name)) collections = store.collections
+                    showCreateCollection = false
+                }
+            )
+        }
+
+        collectionDialogAnime?.let { anime ->
+            CollectionPickerDialog(
+                anime = anime,
+                collections = collections,
+                onDismiss = { collectionDialogAnime = null },
+                onCreateCollection = { showCreateCollection = true },
+                onAdd = { name ->
+                    collections = store.addToCollection(name, anime)
+                    collectionDialogAnime = null
+                }
+            )
         }
     }
 }
 
 @Composable
-fun PageTitle(
-    title: String,
-    subtitle: String,
-    textColor: Color,
-    muted: Color
-) {
-    Column(Modifier.padding(bottom = 20.dp)) {
-        Text(
-            title,
-            fontSize = 29.sp,
-            fontWeight = FontWeight.Bold,
-            color = textColor
-        )
+private fun PageTitle(title: String, subtitle: String, text: Color, muted: Color) {
+    Column(Modifier.padding(bottom = 18.dp)) {
+        Text(title, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = text)
         Text(subtitle, fontSize = 13.sp, color = muted)
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DiscoverPage(
+private fun DiscoverPage(
     search: String,
     onSearch: (String) -> Unit,
+    genres: List<String>,
+    favouriteGenres: List<String>,
     selectedGenre: String,
     onGenre: (String) -> Unit,
-    genres: List<String>,
-    animeItems: List<Anime>,
-    loading: Boolean,
-    error: String?,
+    state: CatalogState,
+    savedIds: Set<String>,
     onRefresh: () -> Unit,
-    saved: Set<String>,
-    onSave: (String) -> Unit,
+    onSave: (Anime) -> Unit,
+    onOpen: (Anime) -> Unit,
+    onAddToCollection: (Anime) -> Unit,
+    onLoadMore: (Int) -> Unit,
+    compactCards: Boolean,
     panel: Color,
-    textColor: Color,
-    muted: Color
+    text: Color,
+    muted: Color,
+    modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-
-    val filtered = animeItems.filter { anime ->
-        selectedGenre == "All" ||
-            anime.genre.contains(selectedGenre, ignoreCase = true)
-    }
-
+    val filtered = state.items.filter { selectedGenre == "All" || selectedGenre in it.genres }
+    val recommendations = state.items
+        .filter { it.id !in savedIds }
+        .sortedByDescending { anime -> anime.genres.count { it in favouriteGenres } }
+        .take(6)
+    val nextOffset = state.nextOffset
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 18.dp),
-        contentPadding = PaddingValues(top = 22.dp, bottom = 24.dp)
+        modifier = modifier.padding(horizontal = 18.dp).imePadding(),
+        contentPadding = PaddingValues(top = 22.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        item {
-            PageTitle(
-                "VARESA",
-                "Your personal anime universe",
-                textColor,
-                muted
-            )
-        }
-
+        item { PageTitle("VARESA", "Your personal anime universe", text, muted) }
         item {
             OutlinedTextField(
                 value = search,
                 onValueChange = onSearch,
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = {
-                    Text("Search anime...", color = muted)
-                },
+                placeholder = { Text("Search anime...") },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(16.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { /* Debounced search is already active. */ }),
+                trailingIcon = {
+                    if (search.isNotBlank()) TextButton(onClick = { onSearch("") }) { Text("Clear") }
+                }
             )
-
-            Spacer(Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("LIVE ANIME CATALOGUE", color = VaresaViolet, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onRefresh) { Text("↻ Refresh") }
+            }
+        }
+        item {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                FilterChip(selectedGenre == "All", { onGenre("All") }, label = { Text("All") })
+                genres.forEach { genre ->
+                    FilterChip(selectedGenre == genre, { onGenre(genre) }, label = { Text(genre) })
+                }
+            }
+        }
+        if (recommendations.isNotEmpty()) item {
+            Column {
                 Text(
-                    "LIVE ANIME CATALOGUE",
-                    color = Violet,
+                    if (favouriteGenres.isEmpty()) "POPULAR PICKS" else "RECOMMENDED FOR YOU",
+                    color = VaresaViolet,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
                 )
-                TextButton(onClick = onRefresh) {
-                    Text("↻ Refresh", color = Violet)
-                }
-            }
-        }
-
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    genres.take(3).forEach { genre ->
-                        FilterChip(
-                            selected = selectedGenre == genre,
-                            onClick = { onGenre(genre) },
-                            label = { Text(genre) }
-                        )
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    genres.drop(3).forEach { genre ->
-                        FilterChip(
-                            selected = selectedGenre == genre,
-                            onClick = { onGenre(genre) },
-                            label = { Text(genre) }
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-        }
-
-        if (loading && animeItems.isEmpty()) {
-            item {
-                LoadingMessage("Finding anime for you...", muted)
-            }
-        }
-
-        if (loading && animeItems.isNotEmpty()) {
-            item {
                 Text(
-                    "Updating results...",
+                    if (favouriteGenres.isEmpty()) "Popular titles from Kitsu" else "Picked using genres from your saved anime",
                     color = muted,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(vertical = 8.dp)
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
                 )
-            }
-        }
-
-        if (error != null) {
-            item {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(panel, RoundedCornerShape(16.dp))
-                        .padding(16.dp)
-                ) {
-                    Text(
-                        "Couldn't load anime",
-                        color = textColor,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(5.dp))
-                    Text(error, color = muted, fontSize = 13.sp)
-                    TextButton(onClick = onRefresh) {
-                        Text("Try again", color = Violet)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    recommendations.forEach { anime ->
+                        Card(
+                            modifier = Modifier.width(126.dp).clickable { onOpen(anime) },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = panel)
+                        ) {
+                            AnimeArtwork(
+                                url = anime.imageUrl,
+                                description = "${anime.title} recommendation artwork",
+                                modifier = Modifier.fillMaxWidth().height(150.dp),
+                                contentScale = ContentScale.Crop
+                            )
+                            Text(anime.title, color = text, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 2, modifier = Modifier.padding(9.dp))
+                        }
                     }
                 }
             }
         }
-
-        items(filtered, key = { it.malId }) { anime ->
+        if (state.loading && state.items.isEmpty()) item { LoadingMessage("Loading anime from Kitsu...", muted) }
+        if (state.loading && state.items.isNotEmpty()) item { Text("Updating results...", color = muted, fontSize = 12.sp) }
+        if (state.offline) item {
+            Text("Offline · showing the last saved catalogue", color = muted, fontSize = 12.sp)
+        }
+        if (state.error != null) item {
+            ErrorCard(state.error, panel, text, muted, onRefresh)
+        }
+        items(filtered, key = { it.id }) { anime ->
             AnimeCard(
                 anime = anime,
-                saved = anime.title in saved,
-                onSave = { onSave(anime.title) },
+                saved = anime.id in savedIds,
+                onSave = { onSave(anime) },
+                onAddToCollection = { onAddToCollection(anime) },
+                onOpen = { onOpen(anime) },
+                compact = compactCards,
                 panel = panel,
-                textColor = textColor,
-                muted = muted,
-                onOpen = {
-                    if (anime.malUrl.isNotBlank()) {
-                        context.startActivity(
-                            Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse(anime.malUrl)
-                            )
+                text = text,
+                muted = muted
+            )
+        }
+        if (nextOffset != null) item {
+            Button(onClick = { onLoadMore(nextOffset) }, enabled = !state.loading, modifier = Modifier.fillMaxWidth()) {
+                Text(if (state.loading) "Loading more..." else "Load more titles")
+            }
+        }
+        if (!state.loading && state.error == null && filtered.isEmpty()) item {
+            EmptyMessage(if (state.items.isEmpty()) "No titles found. Try another search." else "No titles match this genre.", muted)
+        }
+        item { Attribution(muted) }
+    }
+}
+
+@Composable
+private fun GalleryPage(
+    state: CatalogState,
+    onRefresh: () -> Unit,
+    savedIds: Set<String>,
+    onToggleSaved: (Anime) -> Unit,
+    onOpen: (Anime) -> Unit,
+    modifier: Modifier,
+    text: Color,
+    muted: Color
+) {
+    Column(modifier.padding(horizontal = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { PageTitle("Gallery", "Anime artwork from the live Kitsu catalogue", text, muted) }
+            TextButton(onClick = onRefresh) { Text("Refresh") }
+        }
+        if (state.offline) Text("Offline · showing saved artwork entries", color = muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+        when {
+            state.loading && state.items.isEmpty() -> LoadingMessage("Loading artwork...", muted)
+            state.error != null && state.items.isEmpty() -> ErrorCard(state.error, MaterialTheme.colorScheme.surface, text, muted, onRefresh)
+            state.items.isEmpty() -> EmptyMessage("No artwork is available right now.", muted)
+            else -> LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(state.items, key = { it.id }) { anime ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable { onOpen(anime) },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        AnimeArtwork(
+                            url = anime.coverUrl.ifBlank { anime.imageUrl },
+                            description = "${anime.title} artwork",
+                            modifier = Modifier.fillMaxWidth().height(205.dp),
+                            contentScale = ContentScale.Crop
+                        )
+                        Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(anime.title, Modifier.weight(1f).padding(vertical = 8.dp), color = text, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                            TextButton(onClick = { onToggleSaved(anime) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                Text(if (anime.id in savedIds) "♥" else "♡", color = VaresaViolet, fontSize = 19.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Attribution(muted)
+    }
+}
+
+@Composable
+private fun VideosPage(
+    query: String,
+    onQuery: (String) -> Unit,
+    onSearch: (String) -> Unit,
+    onOpenVideo: (String) -> Unit,
+    anime: List<Anime>,
+    modifier: Modifier,
+    text: Color,
+    muted: Color,
+    panel: Color
+) {
+    val searches = listOf("anime official trailers", "anime opening themes", "anime fight scenes", "anime seasonal previews")
+    Column(modifier.padding(horizontal = 18.dp, vertical = 22.dp).imePadding().verticalScroll(rememberScrollState())) {
+        PageTitle("Videos", "Find trailers, openings and memorable scenes", text, muted)
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQuery,
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Search YouTube...") },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { if (query.isNotBlank()) onSearch(query) })
+        )
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = { if (query.isNotBlank()) onSearch(query) }, enabled = query.isNotBlank()) {
+            Text("Search YouTube")
+        }
+        Spacer(Modifier.height(20.dp))
+        Text("POPULAR SEARCHES", color = VaresaViolet, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        searches.forEach { term ->
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp).clickable { onSearch(term) },
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = panel)
+            ) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("▷", color = VaresaViolet, fontSize = 20.sp)
+                    Spacer(Modifier.width(12.dp))
+                    Text(term, color = text, modifier = Modifier.weight(1f))
+                    Text("Open", color = VaresaViolet, fontSize = 12.sp)
+                }
+            }
+        }
+        val trailers = anime.filter { it.videoId.isNotBlank() }.distinctBy { it.videoId }
+        if (trailers.isNotEmpty()) {
+            Spacer(Modifier.height(16.dp))
+            Text("OFFICIAL VIDEO PREVIEWS", color = VaresaViolet, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            trailers.forEach { title ->
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp).clickable {
+                        onOpenVideo("https://www.youtube.com/watch?v=${title.videoId}")
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = panel)
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AnimeArtwork(
+                            url = "https://img.youtube.com/vi/${title.videoId}/mqdefault.jpg",
+                            description = "YouTube preview for ${title.title}",
+                            modifier = Modifier.width(132.dp).height(74.dp).clip(RoundedCornerShape(8.dp)),
+                            contentScale = ContentScale.Crop
+                        )
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(title.title, color = text, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                            Text("Watch on YouTube ↗", color = VaresaViolet, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Search results open in YouTube or your browser. Showing video results inside Varesa requires a YouTube Data API key; no key is included in this app.",
+            color = muted,
+            fontSize = 12.sp
+        )
+    }
+}
+
+@Composable
+private fun SavedPage(
+    saved: List<Anime>,
+    onRemove: (Anime) -> Unit,
+    onOpen: (Anime) -> Unit,
+    collections: Map<String, List<Anime>>,
+    onAddToCollection: (Anime) -> Unit,
+    onCreateCollection: () -> Unit,
+    onDeleteCollection: (String) -> Unit,
+    onRemoveFromCollection: (String, Anime) -> Unit,
+    modifier: Modifier,
+    text: Color,
+    muted: Color,
+    panel: Color
+) {
+    var selectedCollection by rememberSaveable { mutableStateOf<String?>(null) }
+    var confirmDeleteCollection by remember { mutableStateOf(false) }
+    val chosenCollection = selectedCollection?.takeIf { it in collections }
+    val visibleAnime = chosenCollection?.let { collections[it].orEmpty() } ?: saved
+    LazyColumn(
+        modifier.padding(horizontal = 18.dp),
+        contentPadding = PaddingValues(top = 22.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        item { PageTitle("Saved", "Favourites and your own collections", text, muted) }
+        item {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(chosenCollection == null, { selectedCollection = null }, label = { Text("Favourites (${saved.size})") })
+                collections.forEach { (name, anime) ->
+                    FilterChip(chosenCollection == name, { selectedCollection = name }, label = { Text("$name (${anime.size})") })
+                }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(chosenCollection ?: "FAVOURITES", color = VaresaViolet, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                if (chosenCollection != null) TextButton(onClick = { confirmDeleteCollection = true }) { Text("Delete collection") }
+                TextButton(onClick = onCreateCollection) { Text("＋ New collection") }
+            }
+        }
+        if (confirmDeleteCollection && chosenCollection != null) item {
+            AlertDialog(
+                onDismissRequest = { confirmDeleteCollection = false },
+                title = { Text("Delete $chosenCollection?") },
+                text = { Text("This removes the collection and its entries. Favourites are not affected.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        onDeleteCollection(chosenCollection)
+                        selectedCollection = null
+                        confirmDeleteCollection = false
+                    }) { Text("Delete") }
+                },
+                dismissButton = { TextButton(onClick = { confirmDeleteCollection = false }) { Text("Cancel") } }
+            )
+        }
+        if (visibleAnime.isEmpty()) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = panel)) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                        Text(if (chosenCollection == null) "Nothing saved yet" else "This collection is empty", color = text, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (chosenCollection == null) "Open Discover and save an anime to keep it here."
+                            else "Open an anime and add it to this collection.",
+                            color = muted,
+                            modifier = Modifier.padding(top = 5.dp)
                         )
                     }
                 }
-            )
-        }
-
-        if (!loading && error == null && filtered.isEmpty()) {
-            item {
-                Text(
-                    if (animeItems.isEmpty()) {
-                        "No results found. Try another search."
-                    } else {
-                        "No titles match this genre."
-                    },
-                    color = muted,
-                    modifier = Modifier.padding(vertical = 16.dp)
+            }
+        } else {
+            items(visibleAnime, key = { "${chosenCollection.orEmpty()}_${it.id}" }) { anime ->
+                AnimeCard(
+                    anime = anime,
+                    saved = true,
+                    onSave = { onRemove(anime) },
+                    onOpen = { onOpen(anime) },
+                    compact = false,
+                    panel = panel,
+                    text = text,
+                    muted = muted,
+                    showSave = false,
+                    onAddToCollection = { onAddToCollection(anime) }
                 )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { onAddToCollection(anime) }) { Text("Add to collection") }
+                    TextButton(onClick = {
+                        if (chosenCollection == null) onRemove(anime) else onRemoveFromCollection(chosenCollection, anime)
+                    }) { Text(if (chosenCollection == null) "Remove favourite" else "Remove from collection") }
+                }
             }
         }
+        item { Text("Favourites and collections are stored on this device.", color = muted, fontSize = 11.sp) }
+    }
+}
 
+@Composable
+private fun SettingsPage(
+    darkMode: Boolean,
+    onDarkMode: (Boolean) -> Unit,
+    catalogSort: String,
+    onCatalogSort: (String) -> Unit,
+    compactCards: Boolean,
+    onCompactCards: (Boolean) -> Unit,
+    onClearCache: () -> Unit,
+    modifier: Modifier,
+    panel: Color,
+    text: Color,
+    muted: Color
+) {
+    LazyColumn(modifier.padding(horizontal = 18.dp), contentPadding = PaddingValues(top = 22.dp, bottom = 24.dp)) {
+        item { PageTitle("Settings", "Shape your Varesa experience", text, muted) }
         item {
-            Text(
-                "Catalogue data provided by Jikan / MyAnimeList. " +
-                    "Tap a title to open its source page.",
-                color = muted,
-                fontSize = 10.sp,
-                modifier = Modifier.padding(top = 12.dp)
+            SettingRow("Dark appearance", "Use the cinematic dark theme", darkMode, onDarkMode, text, muted)
+            SettingRow("Compact catalogue cards", "Show more information in less space", compactCards, onCompactCards, text, muted)
+        }
+        item {
+            Text("CATALOGUE ORDER", color = VaresaViolet, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(catalogSort == "popular", { onCatalogSort("popular") }, label = { Text("Popular") })
+                FilterChip(catalogSort == "recent", { onCatalogSort("recent") }, label = { Text("Recently added") })
+            }
+        }
+        item {
+            Text("STORAGE", color = VaresaViolet, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+            Card(colors = CardDefaults.cardColors(containerColor = panel)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text("Cached catalogue and artwork", color = text, fontWeight = FontWeight.SemiBold)
+                    Text("Clear saved catalogue snapshots and refresh from Kitsu. Artwork cache is managed automatically by Android.", color = muted, fontSize = 12.sp)
+                    TextButton(onClick = onClearCache) { Text("Clear catalogue cache and refresh") }
+                }
+            }
+        }
+        item {
+            Card(Modifier.padding(top = 20.dp), colors = CardDefaults.cardColors(containerColor = panel)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Data and attribution", color = text, fontWeight = FontWeight.Bold)
+                    Text("Anime details and artwork are provided by Kitsu’s public API. Varesa is independent and is not affiliated with Kitsu. Tapping a catalogue item opens its Kitsu source page.", color = muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                    Text("Public catalogue reads need no API key. Private account features are not enabled.", color = muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                }
+            }
+        }
+        item { Text("Varesa 1.0.0", color = muted, fontSize = 11.sp, modifier = Modifier.padding(top = 18.dp)) }
+    }
+}
+
+@Composable
+private fun SettingRow(title: String, subtitle: String, checked: Boolean, onChecked: (Boolean) -> Unit, text: Color, muted: Color) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = text, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = muted, fontSize = 12.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onChecked)
+    }
+}
+
+@Composable
+private fun AnimeCard(
+    anime: Anime,
+    saved: Boolean,
+    onSave: () -> Unit,
+    onOpen: () -> Unit,
+    compact: Boolean,
+    panel: Color,
+    text: Color,
+    muted: Color,
+    showSave: Boolean = true,
+    onAddToCollection: () -> Unit = {}
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).clickable { onOpen() },
+        shape = RoundedCornerShape(17.dp),
+        colors = CardDefaults.cardColors(containerColor = panel)
+    ) {
+        Row(Modifier.padding(11.dp), verticalAlignment = Alignment.Top) {
+            AnimeArtwork(
+                url = anime.imageUrl,
+                description = "${anime.title} cover art",
+                modifier = Modifier.width(if (compact) 68.dp else 88.dp).height(if (compact) 96.dp else 124.dp).clip(RoundedCornerShape(10.dp)),
+                contentScale = ContentScale.Crop
             )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(anime.title, color = text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+                Text(listOfNotNull(anime.genres.take(2).joinToString(" · ").ifBlank { null }, anime.year).joinToString("  •  "), color = VaresaViolet, fontSize = 10.sp)
+                if (!compact) {
+                    Spacer(Modifier.height(5.dp))
+                    Text(anime.description.ifBlank { "No synopsis is available yet." }, color = muted, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 3)
+                }
+                if (showSave) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = onSave, contentPadding = PaddingValues(0.dp)) { Text(if (saved) "♥ Saved" else "♡ Save") }
+                        TextButton(onClick = onAddToCollection, contentPadding = PaddingValues(start = 8.dp, end = 0.dp)) { Text("＋ Collection") }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-fun LoadingMessage(message: String, muted: Color) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(vertical = 35.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        CircularProgressIndicator(color = Violet)
-        Spacer(Modifier.height(12.dp))
+private fun LoadingMessage(message: String, muted: Color) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        CircularProgressIndicator(color = VaresaViolet, modifier = Modifier.size(32.dp))
+        Spacer(Modifier.height(10.dp))
         Text(message, color = muted, fontSize = 13.sp)
     }
 }
 
 @Composable
-fun AnimeCard(
-    anime: Anime,
-    saved: Boolean,
-    onSave: () -> Unit,
-    panel: Color,
-    textColor: Color,
-    muted: Color,
-    onOpen: () -> Unit
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(bottom = 12.dp)
-            .background(panel, RoundedCornerShape(17.dp))
-            .clickable { onOpen() }
-            .padding(11.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        if (anime.imageUrl.isNotBlank()) {
+private fun AnimeArtwork(url: String, description: String, modifier: Modifier, contentScale: ContentScale) {
+    val context = LocalContext.current
+    var failed by remember(url) { mutableStateOf(url.isBlank()) }
+    Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        if (url.isNotBlank()) {
             AsyncImage(
-                model = anime.imageUrl,
-                contentDescription = "${anime.title} cover art",
-                modifier = Modifier
-                    .width(88.dp)
-                    .height(124.dp)
-                    .clip(RoundedCornerShape(10.dp)),
-                contentScale = ContentScale.Crop
+                model = ImageRequest.Builder(context).data(url).crossfade(true).build(),
+                contentDescription = description,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = contentScale,
+                placeholder = ColorPainter(MaterialTheme.colorScheme.surfaceVariant),
+                error = ColorPainter(MaterialTheme.colorScheme.surfaceVariant),
+                onError = { failed = true },
+                onSuccess = { failed = false }
             )
+        }
+        if (failed) Text("Artwork unavailable", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun ErrorCard(message: String, panel: Color, text: Color, muted: Color, retry: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = panel)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text("Could not load content", color = text, fontWeight = FontWeight.Bold)
+            Text(message, color = muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
+            TextButton(onClick = retry) { Text("Try again") }
+        }
+    }
+}
+
+@Composable
+private fun EmptyMessage(message: String, muted: Color) {
+    Text(message, color = muted, modifier = Modifier.padding(vertical = 18.dp))
+}
+
+@Composable
+private fun Attribution(muted: Color) {
+    Text("Catalogue data and artwork provided by Kitsu. Tap a title to open its source page.", color = muted, fontSize = 10.sp, modifier = Modifier.padding(top = 12.dp, bottom = 12.dp))
+}
+
+@Composable
+private fun AnimeDetailDialog(
+    anime: Anime,
+    imageOnly: Boolean,
+    onViewImage: () -> Unit,
+    onDismiss: () -> Unit,
+    onOpenSource: () -> Unit,
+    isSaved: Boolean,
+    onToggleSaved: () -> Unit,
+    onAddToCollection: () -> Unit
+) {
+    val context = LocalContext.current
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        if (imageOnly) {
+            var scale by remember(anime.id) { mutableStateOf(1f) }
+            var offsetX by remember(anime.id) { mutableStateOf(0f) }
+            var offsetY by remember(anime.id) { mutableStateOf(0f) }
+            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context).data(anime.coverUrl.ifBlank { anime.imageUrl }).crossfade(true).build(),
+                    contentDescription = "Full screen artwork for ${anime.title}",
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight().pointerInput(anime.id) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            scale = (scale * zoom).coerceIn(1f, 5f)
+                            offsetX += pan.x
+                            offsetY += pan.y
+                        }
+                    }.graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offsetX
+                        translationY = offsetY
+                    },
+                    contentScale = ContentScale.Fit,
+                    placeholder = ColorPainter(Color(0xFF211E2C)),
+                    error = ColorPainter(Color(0xFF211E2C))
+                )
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp)) {
+                    Text("Close", color = Color.White)
+                }
+                Text(anime.title, color = Color.White, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(20.dp))
+            }
         } else {
-            Box(
-                Modifier
-                    .width(88.dp)
-                    .height(124.dp)
-                    .background(
-                        Violet.copy(alpha = 0.15f),
-                        RoundedCornerShape(10.dp)
-                    ),
-                contentAlignment = Alignment.Center
+            Card(
+                modifier = Modifier.fillMaxWidth().fillMaxHeight(0.96f).statusBarsPadding().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
-                Text("V", color = Violet, fontSize = 30.sp)
+                Column(Modifier.fillMaxSize()) {
+                    Box {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context).data(anime.coverUrl.ifBlank { anime.imageUrl }).crossfade(true).build(),
+                            contentDescription = "${anime.title} artwork; tap to view fullscreen",
+                            modifier = Modifier.fillMaxWidth().height(250.dp).clickable(onClick = onViewImage),
+                            contentScale = ContentScale.Crop,
+                            placeholder = ColorPainter(MaterialTheme.colorScheme.surfaceVariant),
+                            error = ColorPainter(MaterialTheme.colorScheme.surfaceVariant)
+                        )
+                        TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                            Text("Close")
+                        }
+                    }
+                    Column(
+                        Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp)
+                    ) {
+                        Text(anime.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            listOf(anime.genres.take(4).joinToString(" · ").ifBlank { null }, anime.year)
+                                .filterNotNull().joinToString("  •  "),
+                            color = VaresaViolet,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(top = 5.dp)
+                        )
+                        Text(anime.description, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 14.dp))
+                        Text("Details and artwork from Kitsu.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(top = 18.dp))
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        TextButton(onClick = onToggleSaved) { Text(if (isSaved) "♥ Favourited" else "♡ Favourite") }
+                        TextButton(onClick = onAddToCollection) { Text("＋ Collection") }
+                        TextButton(onClick = onOpenSource) { Text("Kitsu source") }
+                    }
+                }
             }
         }
+    }
+}
 
-        Spacer(Modifier.width(12.dp))
+@Composable
+private fun CreateCollectionDialog(
+    existingNames: Set<String>,
+    onDismiss: () -> Unit,
+    onCreate: (String) -> Unit
+) {
+    var name by rememberSaveable { mutableStateOf("") }
+    val duplicate = existingNames.any { it.equals(name.trim(), ignoreCase = true) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New collection") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(40) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Collection name") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done)
+                )
+                if (duplicate) Text("A collection with this name already exists.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onCreate(name) }, enabled = name.isNotBlank() && !duplicate) { Text("Create") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
 
-        Column(Modifier.weight(1f)) {
-            Text(
-                anime.title,
-                color = textColor,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold
-            )
+@Composable
+private fun CollectionPickerDialog(
+    anime: Anime,
+    collections: Map<String, List<Anime>>,
+    onDismiss: () -> Unit,
+    onCreateCollection: () -> Unit,
+    onAdd: (String) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add to collection") },
+        text = {
+            Column {
+                Text(anime.title, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                if (collections.isEmpty()) {
+                    Text("Create a collection to organize your saved anime.", modifier = Modifier.padding(top = 12.dp))
+                } else {
+                    Column(Modifier.height(220.dp).verticalScroll(rememberScrollState())) {
+                        collections.forEach { (name, items) ->
+                            val alreadyAdded = items.any { it.id == anime.id }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("$name (${items.size})", modifier = Modifier.weight(1f), maxLines = 1)
+                                TextButton(onClick = { onAdd(name) }, enabled = !alreadyAdded) {
+                                    Text(if (alreadyAdded) "Added" else "Add")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onCreateCollection) { Text("＋ New collection") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Done") } }
+    )
+}
 
-            Text(
-                "${anime.genre}  •  ${anime.year}",
-                color = Violet,
-                fontSize = 10.sp,
-                lineHeight = 15.sp
-            )
+private fun openUrl(context: Context, url: String) {
+    if (url.isBlank()) return
+    launchExternal(context, Uri.parse(url))
+}
 
-            Spacer(Modifier.height(6.dp))
+private fun openYoutube(context: Context, query: String) {
+    if (query.isBlank()) return
+    val url = Uri.parse("https://www.youtube.com/results?search_query=${Uri.encode(query.trim())}")
+    launchExternal(context, url)
+}
 
-            Text(
-                anime.description,
-                color = muted,
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
-                maxLines = 4
-            )
-
-            Spacer(Modifier.height(4.dp))
-
-            TextButton(
-                onClick = onSave,
-                contentPadding = PaddingValues(0.dp)
-                
+private fun launchExternal(context: Context, uri: Uri) {
+    val intent = Intent(Intent.ACTION_VIEW, uri)
+    try {
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        // The app remains usable when no browser or compatible handler is installed.
+    }
+}

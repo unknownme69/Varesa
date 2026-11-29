@@ -4,14 +4,17 @@
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
+        android:name=".VaresaApplication"
         android:allowBackup="true"
         android:label="Varesa"
         android:theme="@android:style/Theme.Material.NoActionBar"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="false"
+        android:supportsRtl="true">
 
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTop">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -19,5 +22,18 @@
             </intent-filter>
 
         </activity>
+
+        <receiver
+            android:name=".VaresaWidgetProvider"
+            android:exported="true"
+            android:permission="android.permission.BIND_APPWIDGET"
+            android:label="Varesa collection">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/varesa_widget_info" />
+        </receiver>
     </application>
 </manifest>
