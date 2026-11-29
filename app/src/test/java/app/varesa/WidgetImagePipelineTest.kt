@@ -265,7 +265,12 @@ class WidgetImagePipelineTest {
         val widgetId = 9137
         WidgetMutationGate.activate(widgetId)
         var writes = 0
-        assertTrue(withActiveWidgetDiagnosticWrite(widgetId, intArrayOf(widgetId)) { writes++ } == 1)
+        val activeWriteAccepted = withActiveWidgetDiagnosticWrite(widgetId, intArrayOf(widgetId)) {
+            writes++
+            true
+        }
+        assertTrue(activeWriteAccepted == true)
+        assertEquals(1, writes)
 
         WidgetMutationGate.retire(widgetId) { }
         assertNull(withActiveWidgetDiagnosticWrite(widgetId, intArrayOf(widgetId)) { writes++ })
