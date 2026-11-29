@@ -11,7 +11,7 @@ class VaresaApplication : Application(), ImageLoaderFactory {
         val appContext = this
         return ImageLoader.Builder(appContext)
             .crossfade(true)
-            .memoryCache { MemoryCache.Builder().maxSizePercent(appContext, 0.20).build() }
+            .memoryCache { MemoryCache.Builder(appContext).maxSizePercent(0.20).build() }
             .diskCache {
                 DiskCache.Builder()
                     .directory(appContext.cacheDir.resolve("varesa_image_cache"))
