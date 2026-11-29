@@ -7,6 +7,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -121,6 +122,31 @@ class KitsuRepositoryTest {
         assertEquals(KitsuRepository.MAX_ATTEMPTS, calls)
         assertEquals(cached, result.items)
         assertTrue(result.offline)
+    }
+
+    @Test
+    fun malformedJsonIsNotRetriedAndIsClassifiedAsPermanent() = runBlocking {
+        var calls = 0
+        val client = KitsuHttpClient {
+            calls++
+            KitsuHttpResponse(200, "{ malformed JSON")
+        }
+
+        val failure = try {
+            KitsuRepository.loadPage(
+                "", "popular", 0,
+                cachedItems = null,
+                client = client,
+                waitBeforeRetry = {}
+            )
+            null
+        } catch (error: java.io.IOException) {
+            error
+        }
+
+        assertNotNull(failure)
+        assertEquals(1, calls)
+        assertEquals(WidgetFailureDisposition.STOP, widgetFailureDisposition(failure!!, 0))
     }
 
     @Test

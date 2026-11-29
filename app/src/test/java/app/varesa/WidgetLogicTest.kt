@@ -137,7 +137,7 @@ class WidgetLogicTest {
     }
 
     @Test
-    fun transientFailuresRetryButPermanentAndRepositoryExhaustedFailuresStop() {
+    fun transientFailuresRetryWhilePermanentMalformedAndExhaustedFailuresAreBounded() {
         assertEquals(WidgetFailureDisposition.RETRY, widgetFailureDisposition(IOException("timeout"), 0))
         assertEquals(WidgetFailureDisposition.STOP, widgetFailureDisposition(KitsuHttpException(404, "not found"), 0))
         assertEquals(
@@ -146,7 +146,7 @@ class WidgetLogicTest {
         )
         assertEquals(WidgetFailureDisposition.PERIODIC_NEXT, widgetFailureDisposition(IOException("timeout"), 2))
         assertEquals(
-            WidgetFailureDisposition.PERIODIC_NEXT,
+            WidgetFailureDisposition.STOP,
             widgetFailureDisposition(IOException("wrapped", IllegalArgumentException("bad JSON")), 0)
         )
     }
