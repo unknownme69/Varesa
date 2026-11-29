@@ -5,7 +5,8 @@
 - **Phase 1: Foundation** — completed. Catalogue pagination uses the Kitsu page-size limit, maintains offset consistency, deduplicates items, and has bounded request retries and focused repository tests. The exact YouTube search query is `anime`.
 - **Phase 1.5: Widget foundation** — completed and CI validated. The widget has automatic, saved, and mixed modes; per-widget settings; WorkManager refresh; artwork rendering; lifecycle/restoration handling; and diagnostic reporting. The smallest layout still has a known artwork-size/usability limitation.
 - **Phase 2 audit and plan** — completed. Existing providers, models, storage, widget flow, source limitations, and rights questions were inspected.
-- **Phase 2.0: Discovery and media rights policy** — in progress. `DISCOVERY_POLICY.md` records the approved content ratios, provenance, source decisions, rights distinctions, and provider-isolation requirements.
+- **Phase 2.0: Discovery and media rights policy** — completed. `DISCOVERY_POLICY.md` records the approved content ratios, provenance, source decisions, rights distinctions, and provider-isolation requirements.
+- **Phase 2.1: Normalized domain model and provider contract** — implemented. Additive normalized entity/media/provenance/rights models, provider-native cursor codecs, provider contracts, and explicit `Anime` adapters are in place. Existing Kitsu networking, legacy JSON and UI flows remain unchanged; no source has been added or enabled.
 
 ## Current integrations and limitations
 
@@ -21,8 +22,8 @@
 
 | Milestone | Status | Scope |
 |---|---|---|
-| 2.0 | In progress | Approve and document discovery ratios, provenance, source approval, attribution, permissions, and provider reliability rules. |
-| 2.1 | Next | Normalized domain model and provider contract: content entities, multiple media assets, provenance and rights fields, provider-qualified IDs, and provider-specific cursors. |
+| 2.0 | Complete | Approve and document discovery ratios, provenance, source approval, attribution, permissions, and provider reliability rules. |
+| 2.1 | Complete | Normalized domain model and provider contract: content entities, multiple media assets, provenance and rights fields, provider-qualified IDs, and provider-specific cursors. |
 | 2.2 | Planned | Shared discovery repository and normalized cache used by the app and widget, with request deduplication, per-provider expiry, bounded concurrency, and partial failures. |
 | 2.3 | Planned | Add approved anime metadata sources and source-specific pagination, rate-limit, attribution, and failure handling. |
 | 2.4 | Planned | Add rights-verified multiple media assets per title and Gallery/detail presentation. |
@@ -33,4 +34,4 @@
 
 ## Next task
 
-**Phase 2.1, normalized domain model and provider contract.** Preserve the Phase 1 `Anime` and saved-data behavior through explicit compatibility/migration paths while introducing provider-qualified entities and multiple rights-aware media assets.
+**Phase 2.2, shared discovery repository and normalized cache.** Build a provider-isolated orchestration and cache layer on these contracts, with request deduplication, per-provider expiry, bounded concurrency, and partial failures.
