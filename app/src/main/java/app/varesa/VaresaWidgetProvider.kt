@@ -48,12 +48,20 @@ class VaresaWidgetProvider : AppWidgetProvider() {
         super.onRestored(context, oldWidgetIds, newWidgetIds)
         val manager = AppWidgetManager.getInstance(context)
         val pairs = restoredWidgetPairs(oldWidgetIds, newWidgetIds)
+        val unchangedIds = pairs.filter { (oldId, newId) -> oldId == newId }.map { it.second }.toSet()
         pairs.forEach { (oldId, newId) ->
+            if (!shouldMigrateRestoredWidget(oldId, newId)) {
+                // Android can restore an ID to itself. Its current data and work are
+                // already authoritative; retiring it here would erase that state.
+                WidgetStateStore.markActive(context, newId)
+                return@forEach
+            }
             WidgetStateStore.migrateWidget(context, oldId, newId)
             WidgetStateStore.retireAndClear(context, oldId)
             WidgetRefreshScheduler.cancel(context, oldId)
         }
         oldWidgetIds.drop(pairs.size).forEach { oldId ->
+            if (oldId in newWidgetIds) return@forEach
             WidgetStateStore.retireAndClear(context, oldId)
             WidgetRefreshScheduler.cancel(context, oldId)
         }
@@ -63,6 +71,10 @@ class VaresaWidgetProvider : AppWidgetProvider() {
                 manager.updateAppWidgetOptions(newId, Bundle().apply {
                     putBoolean(AppWidgetManager.OPTION_APPWIDGET_RESTORE_COMPLETED, true)
                 })
+            }
+            if (newId !in unchangedIds) {
+                val settings = WidgetStateStore.settings(context, newId)
+                WidgetRefreshScheduler.applySettings(context, newId, settings, refreshNow = !settings.paused)
             }
         }
     }

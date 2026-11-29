@@ -48,6 +48,9 @@ internal object WidgetRefreshScheduler {
             ExistingPeriodicWorkPolicy.UPDATE,
             request
         )
+        WidgetDiagnostics.update(
+            context, widgetId, status = "Scheduled", stage = "periodic refresh every $interval minutes"
+        )
     }
 
     fun cancelPeriodic(context: Context, widgetId: Int) {
@@ -59,22 +62,32 @@ internal object WidgetRefreshScheduler {
         WorkManager.getInstance(context).cancelUniqueWork(WidgetRefreshPolicy.refreshWorkName(widgetId))
     }
 
-    fun enqueueRefresh(
-        context: Context,
-        widgetId: Int,
-        manual: Boolean = true,
-        replaceExisting: Boolean = false
-    ) {
-        val requiresNetwork = WidgetRefreshPolicy.requiresNetwork(WidgetStateStore.settings(context, widgetId).mode)
-        val request = OneTimeWorkRequestBuilder<WidgetRefreshWorker>()
-            .setInputData(workDataOf(KEY_WIDGET_ID to widgetId, KEY_MANUAL to manual))
-            .setConstraints(constraints(requiresNetwork))
-            .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            WidgetRefreshPolicy.refreshWorkName(widgetId),
-            if (replaceExisting) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
-            request
-        )
+    fun enqueueRefresh(context: Context, widgetId: Int, manual: Boolean = true) {
+        WidgetOneTimeScheduleLocks.withWidgetLock(widgetId) {
+            val manager = AppWidgetManager.getInstance(context)
+            val provider = ComponentName(context, VaresaWidgetProvider::class.java)
+            val activeIds = manager.getAppWidgetIds(provider)
+            WidgetMutationGate.withActive(widgetId, { widgetId in activeIds }) {
+                if (!WidgetStateStore.isActiveWidget(context, widgetId, activeIds)) return@withActive
+                val requiresNetwork = WidgetRefreshPolicy.requiresNetwork(WidgetStateStore.settings(context, widgetId).mode)
+                val request = OneTimeWorkRequestBuilder<WidgetRefreshWorker>()
+                    .setInputData(workDataOf(KEY_WIDGET_ID to widgetId, KEY_MANUAL to manual))
+                    .setConstraints(constraints(requiresNetwork))
+                    .build()
+                WidgetDiagnostics.setCurrentOneTimeWorkId(context, widgetId, request.id.toString())
+                val operation = WorkManager.getInstance(context).enqueueUniqueWork(
+                    WidgetRefreshPolicy.refreshWorkName(widgetId),
+                    ExistingWorkPolicy.REPLACE,
+                    request
+                )
+                operation.result.addListener({
+                    val failure = runCatching { operation.result.get() }.exceptionOrNull()
+                    if (failure != null) {
+                        WidgetDiagnostics.failOneTimeWorkEnqueue(context, widgetId, request.id.toString(), failure)
+                    }
+                }, Executor { command -> command.run() })
+            }
+        }
     }
 
     fun applySettings(context: Context, widgetId: Int, settings: WidgetSettings, refreshNow: Boolean) {
@@ -91,7 +104,7 @@ internal object WidgetRefreshScheduler {
             )
         }
         if (plan.enqueueRefresh) {
-            enqueueRefresh(context, widgetId, manual = false, replaceExisting = plan.replaceRefresh)
+            enqueueRefresh(context, widgetId, manual = false)
         }
         WidgetStateStore.saveScheduledSignature(context, widgetId, plan.signature)
     }
@@ -110,35 +123,104 @@ internal class WidgetRefreshWorker(
     private suspend fun doWorkLocked(widgetId: Int): Result {
         val manager = AppWidgetManager.getInstance(applicationContext)
         val provider = ComponentName(applicationContext, VaresaWidgetProvider::class.java)
-        if (!WidgetStateStore.isActiveWidget(applicationContext, widgetId, manager.getAppWidgetIds(provider))) return Result.success()
+        if (!WidgetStateStore.isActiveWidget(applicationContext, widgetId, manager.getAppWidgetIds(provider))) {
+            return Result.success()
+        }
+        WidgetDiagnostics.log(applicationContext, widgetId, "workmanager_started", "attempt=${runAttemptCount + 1}")
+        WidgetDiagnostics.record(
+            applicationContext,
+            widgetId,
+            WidgetRefreshDiagnostic(
+                lastRefreshAtMillis = System.currentTimeMillis(),
+                updatedAtMillis = System.currentTimeMillis(),
+                workStatus = "Running",
+                thermalMonitoringSupported = widgetThermalMonitoringSupported(Build.VERSION.SDK_INT)
+            )
+        )
 
         val settings = WidgetStateStore.settings(applicationContext, widgetId)
         val manual = inputData.getBoolean(WidgetRefreshScheduler.KEY_MANUAL, false)
-        if (!WidgetRefreshPolicy.shouldRun(settings, manual)) return Result.success()
-        if (WidgetDevicePolicy.shouldDefer(applicationContext)) return Result.success()
+        if (!WidgetRefreshPolicy.shouldRun(settings, manual)) {
+            WidgetDiagnostics.update(applicationContext, widgetId, status = "Paused", stage = "automatic refresh disabled")
+            return Result.success()
+        }
+        WidgetDevicePolicy.deferReason(applicationContext)?.let { reason ->
+            WidgetDiagnostics.update(applicationContext, widgetId, status = "Deferred", stage = reason)
+            return Result.success()
+        }
 
         return try {
+            var catalogueItemCount = 0
             WidgetDevicePolicy.monitor(applicationContext) {
                 val store = VaresaStore(applicationContext)
                 val automatic = if (settings.mode == WidgetFeedMode.SAVED) {
                     emptyList()
                 } else {
+                    WidgetDiagnostics.log(applicationContext, widgetId, "kitsu_catalogue_request", "domain=kitsu.io")
+                    WidgetDiagnostics.update(applicationContext, widgetId, status = "Running", stage = "kitsu_catalogue_request")
                     val catalogue = KitsuRepository.fetchAnime("", store.catalogSort, store)
-                    if (WidgetDevicePolicy.shouldDefer(applicationContext)) return@monitor
+                    catalogueItemCount = catalogue.items.size
+                    WidgetDiagnostics.update(
+                        applicationContext,
+                        widgetId,
+                        status = if (catalogue.offline) "Running offline cache" else "Running",
+                        stage = "kitsu_catalogue_loaded",
+                        catalogueCount = catalogue.items.size,
+                        failureStage = if (catalogue.error != null) "kitsu_catalogue" else null,
+                        error = catalogue.error
+                    )
+                    val deferReason = WidgetDevicePolicy.deferReason(applicationContext)
+                    if (deferReason != null) {
+                        WidgetDiagnostics.update(applicationContext, widgetId, status = "Deferred", stage = deferReason)
+                        return@monitor
+                    }
                     widgetMediaForAnime(catalogue.items)
                 }
                 val savedItems = savedItemsForWidget(settings, store.savedAnime, store.collections)
                 val saved = widgetMediaForAnime(savedItems)
                 val candidates = selectWidgetMedia(settings.mode, automatic, saved)
                 WidgetImageLoadLimiter.semaphore.withPermit {
-                    WidgetRenderer.updateWithCandidates(applicationContext, widgetId, candidates)
+                    WidgetRenderer.updateWithCandidates(
+                        applicationContext,
+                        widgetId,
+                        candidates,
+                        catalogueItemCount = catalogueItemCount,
+                        emptyCandidateFailureStage = when {
+                            settings.mode == WidgetFeedMode.SAVED -> "saved_collection"
+                            catalogueItemCount == 0 -> "catalogue"
+                            else -> "candidate_generation"
+                        },
+                        clearMediaOnEmpty = settings.mode == WidgetFeedMode.SAVED
+                    )
                 }
             }
+            // The renderer owns the final success/partial/failure status. A normal
+            // worker return must not erase its more precise result.
+            Result.success()
+        } catch (deferred: DeviceConditionChangedException) {
+            WidgetDiagnostics.update(applicationContext, widgetId, status = "Deferred", stage = deferred.message ?: "device condition")
             Result.success()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            when (widgetFailureDisposition(error, runAttemptCount)) {
+            val disposition = widgetFailureDisposition(error, runAttemptCount)
+            val previousDiagnostic = WidgetDiagnostics.get(applicationContext, widgetId)
+            val failedStage = previousDiagnostic.failureStage ?: if (
+                previousDiagnostic.workStatus.contains("kitsu_catalogue_request")
+            ) "kitsu_catalogue" else "refresh"
+            WidgetDiagnostics.update(
+                applicationContext,
+                widgetId,
+                status = when (disposition) {
+                    WidgetFailureDisposition.RETRY -> "Retrying"
+                    WidgetFailureDisposition.PERIODIC_NEXT -> "Failed; next periodic attempt"
+                    WidgetFailureDisposition.STOP -> "Failed"
+                },
+                stage = failedStage,
+                failureStage = failedStage,
+                error = "${error.javaClass.simpleName}: ${error.message.orEmpty()}"
+            )
+            when (disposition) {
                 WidgetFailureDisposition.RETRY -> Result.retry()
                 WidgetFailureDisposition.STOP -> Result.failure()
                 WidgetFailureDisposition.PERIODIC_NEXT -> Result.success()
@@ -149,8 +231,10 @@ internal class WidgetRefreshWorker(
 }
 
 internal object WidgetDevicePolicy {
-    fun shouldDefer(context: Context): Boolean {
-        val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+    fun deferReason(context: Context): String? {
+        val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return "power state unavailable"
+        if (!power.isInteractive) return "screen off"
+        if (power.isPowerSaveMode) return "Battery Saver"
         val thermalStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             power.currentThermalStatus
         } else {
@@ -161,7 +245,8 @@ internal object WidgetDevicePolicy {
         } else {
             Int.MAX_VALUE
         }
-        return shouldDeferWidgetDiscovery(power.isInteractive, power.isPowerSaveMode, thermalStatus, severeStatus)
+        if (thermalStatus >= severeStatus) return "severe thermal stress"
+        return null
     }
 
     suspend fun monitor(context: Context, block: suspend () -> Unit) = coroutineScope {
@@ -173,8 +258,9 @@ internal object WidgetDevicePolicy {
         }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(receiverContext: Context?, intent: Intent?) {
-                if (intent?.action == Intent.ACTION_BATTERY_LOW || shouldDefer(context)) {
-                    job.cancel(DeviceConditionChangedException())
+                val reason = if (intent?.action == Intent.ACTION_BATTERY_LOW) "low battery" else deferReason(context)
+                if (reason != null) {
+                    job.cancel(DeviceConditionChangedException(reason))
                 }
             }
         }
@@ -195,7 +281,7 @@ internal object WidgetDevicePolicy {
             removeThermalListener = runCatching {
                 val listener = PowerManager.OnThermalStatusChangedListener { status ->
                     if (status >= PowerManager.THERMAL_STATUS_SEVERE) {
-                        job.cancel(DeviceConditionChangedException())
+                        job.cancel(DeviceConditionChangedException("severe thermal stress"))
                     }
                 }
                 power.addThermalStatusListener(Executor { it.run() }, listener)
@@ -204,11 +290,11 @@ internal object WidgetDevicePolicy {
             }.getOrNull()
         }
         try {
-            if (!registered) throw DeviceConditionChangedException()
+            if (!registered) throw DeviceConditionChangedException("device condition monitor unavailable")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && power != null && removeThermalListener == null) {
-                throw DeviceConditionChangedException()
+                throw DeviceConditionChangedException("thermal monitor unavailable")
             }
-            if (shouldDefer(context)) throw DeviceConditionChangedException()
+            deferReason(context)?.let { throw DeviceConditionChangedException(it) }
             block()
         } finally {
             runCatching { removeThermalListener?.invoke() }
@@ -217,7 +303,7 @@ internal object WidgetDevicePolicy {
     }
 }
 
-private class DeviceConditionChangedException : CancellationException("Widget work paused due to device conditions.")
+internal class DeviceConditionChangedException(reason: String) : CancellationException("Widget work deferred: $reason.")
 
 private object WidgetImageLoadLimiter {
     val semaphore = Semaphore(2)

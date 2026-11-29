@@ -130,6 +130,7 @@ internal object WidgetStateStore {
         }
         val committed = preferences(context).edit().putString(widgetMediaKey(widgetId), json.toString()).commit()
         if (committed) cleanupArtworkFiles(context, widgetId, limited)
+        committed
     }
 
     fun clear(context: Context, widgetId: Int) = synchronized(this) {
@@ -139,6 +140,7 @@ internal object WidgetStateStore {
             .remove(scheduledKey(widgetId))
             .apply()
         cleanupArtworkFiles(context, widgetId, emptyList())
+        WidgetDiagnostics.clear(context, widgetId)
     }
 
     fun retireAndClear(context: Context, widgetId: Int) = WidgetMutationGate.retire(widgetId) {
@@ -150,6 +152,7 @@ internal object WidgetStateStore {
                 .remove(scheduledKey(widgetId))
                 .apply()
             cleanupArtworkFiles(context, widgetId, emptyList())
+            WidgetDiagnostics.clear(context, widgetId)
         }
     }
 
@@ -168,10 +171,7 @@ internal object WidgetStateStore {
     fun saveMediaIfActive(context: Context, widgetId: Int, activeIds: IntArray, media: List<WidgetMedia>): Boolean =
         WidgetMutationGate.withActive(widgetId, { widgetId in activeIds }) {
             if (preferences(context).getBoolean(deletedKey(widgetId), false)) false
-            else {
-                saveMedia(context, widgetId, media)
-                true
-            }
+            else saveMedia(context, widgetId, media)
         } == true
 
     fun cleanupOrphanedArtwork(context: Context, widgetId: Int, activeIds: IntArray) {
@@ -188,20 +188,44 @@ internal object WidgetStateStore {
                 if (oldId == newId) return@synchronized
                 val prefs = preferences(context)
                 val oldSettings = prefs.getString(widgetSettingsKey(oldId), null)
-                val oldMedia = prefs.getString(widgetMediaKey(oldId), null)
-                val directory = imageDirectory(context)
-                directory.listFiles()?.filter { it.name.startsWith("widget-$oldId-") }?.forEach { source ->
-                    val restoredName = restoredWidgetFileName(source.name, oldId, newId) ?: return@forEach
-                    val destination = File(directory, restoredName)
-                    writeFileAtomically(destination) { output ->
+                val oldMediaItems = media(context, oldId)
+                val diagnostics = context.applicationContext
+                    .getSharedPreferences("varesa_widget_diagnostics", Context.MODE_PRIVATE)
+                val oldDiagnostic = diagnostics.getString("widget.$oldId.last_refresh", null)
+                val artworkRestore = migrateWidgetArtworkMetadata(oldMediaItems) { oldSlot, item, newSlot ->
+                    val source = imageFile(context, oldId, oldSlot, item.cacheToken)
+                    val destination = imageFile(context, newId, newSlot, item.cacheToken)
+                    source.isFile && writeFileAtomically(destination) { output ->
                         FileInputStream(source).use { input -> input.copyTo(output) }
                         true
                     }
                 }
+                val mediaSaved = saveMedia(context, newId, artworkRestore.media)
+                val refetchRequired = artworkRestore.needsRefetch || !mediaSaved
+                if (!mediaSaved) preferences(context).edit().remove(widgetMediaKey(newId)).commit()
                 prefs.edit().apply {
                     oldSettings?.let { putString(widgetSettingsKey(newId), it) }
-                    oldMedia?.let { putString(widgetMediaKey(newId), it) }
                     remove(deletedKey(newId))
+                    apply()
+                }
+                val migratedDiagnostic = oldDiagnostic?.let { encoded ->
+                    val restoredDiagnostic = runCatching { JSONObject(encoded) }.getOrDefault(JSONObject())
+                    restoredDiagnostic.remove("currentOneTimeWorkId")
+                    if (refetchRequired) {
+                        restoredDiagnostic.put("workStatus", "Restored · artwork refresh required")
+                        restoredDiagnostic.put("failureStage", "restore_artwork_copy")
+                        restoredDiagnostic.put("errorMessage", "Some cached artwork could not be restored; it will be fetched again.")
+                    }
+                    restoredDiagnostic.toString()
+                } ?: if (refetchRequired) {
+                    JSONObject().put("workStatus", "Restored · artwork refresh required")
+                        .put("failureStage", "restore_artwork_copy")
+                        .put("errorMessage", "Some cached artwork could not be restored; it will be fetched again.")
+                        .toString()
+                } else null
+                diagnostics.edit().apply {
+                    migratedDiagnostic?.let { putString("widget.$newId.last_refresh", it) }
+                    remove("widget.$oldId.last_refresh")
                     apply()
                 }
             }
@@ -221,6 +245,12 @@ internal object WidgetStateStore {
             BitmapFactory.Options().apply { inSampleSize = sample }
         )
     }
+
+    fun bitmapFileExists(context: Context, widgetId: Int, item: WidgetMedia, slot: Int): Boolean =
+        bitmapFileExists(context, widgetId, slot, item.cacheToken)
+
+    fun bitmapFileExists(context: Context, widgetId: Int, slot: Int, cacheToken: String): Boolean =
+        imageFile(context, widgetId, slot, cacheToken).isFile
 
     fun saveBitmap(context: Context, widgetId: Int, slot: Int, cacheToken: String, bitmap: Bitmap): Boolean =
         writeFileAtomically(imageFile(context, widgetId, slot, cacheToken)) { output ->

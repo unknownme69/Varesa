@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.widget.ArrayAdapter
@@ -15,10 +17,21 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 
 open class WidgetConfigureActivity : Activity() {
     private var widgetId = AppWidgetManager.INVALID_APPWIDGET_ID
     protected open val internalSettingsEntry: Boolean = false
+    private val diagnosticHandler = Handler(Looper.getMainLooper())
+    private var diagnosticText: TextView? = null
+    private var diagnosticQueryGeneration = 0
+    private val diagnosticRefresh = object : Runnable {
+        override fun run() {
+            refreshDiagnosticText()
+            diagnosticHandler.postDelayed(this, 2_000L)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,6 +83,30 @@ open class WidgetConfigureActivity : Activity() {
         content.addView(intervalSpinner, matchWidth())
         content.addView(pausedSwitch, matchWidth())
 
+        content.addView(label(getString(R.string.widget_diagnostic_title)))
+        diagnosticText = TextView(this).apply {
+            textSize = 12f
+            setTextColor(0xFF5F576A.toInt())
+            setPadding(0, dp(4), 0, dp(8))
+            text = renderWidgetDiagnostic(WidgetDiagnostics.get(this@WidgetConfigureActivity, widgetId), System.currentTimeMillis())
+        }
+        content.addView(diagnosticText, matchWidth())
+        val diagnosticButton = Button(this).apply {
+            text = getString(R.string.widget_diagnostic_refresh)
+            setOnClickListener {
+                val ids = AppWidgetManager.getInstance(this@WidgetConfigureActivity).getAppWidgetIds(expectedProvider)
+                if (WidgetStateStore.isActiveWidget(this@WidgetConfigureActivity, widgetId, ids)) {
+                    WidgetRefreshScheduler.enqueueRefresh(
+                        this@WidgetConfigureActivity,
+                        widgetId,
+                        manual = true
+                    )
+                    refreshDiagnosticText()
+                }
+            }
+        }
+        content.addView(diagnosticButton, matchWidth())
+
         fun updateCollectionEnabled() {
             collectionSpinner.isEnabled = modes.getOrNull(modeSpinner.selectedItemPosition) != WidgetFeedMode.AUTOMATIC
         }
@@ -118,6 +155,65 @@ open class WidgetConfigureActivity : Activity() {
     }
 
     private fun resultIntent() = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+
+    override fun onResume() {
+        super.onResume()
+        diagnosticHandler.removeCallbacks(diagnosticRefresh)
+        diagnosticHandler.post(diagnosticRefresh)
+    }
+
+    override fun onPause() {
+        diagnosticHandler.removeCallbacks(diagnosticRefresh)
+        super.onPause()
+    }
+
+    private fun refreshDiagnosticText() {
+        val view = diagnosticText ?: return
+        val queryGeneration = ++diagnosticQueryGeneration
+        val diagnostic = WidgetDiagnostics.get(this, widgetId)
+        view.text = renderWidgetDiagnostic(diagnostic, System.currentTimeMillis())
+        val manager = WorkManager.getInstance(this)
+        val periodicFuture = manager.getWorkInfosForUniqueWork(WidgetRefreshPolicy.periodicWorkName(widgetId))
+        val oneTimeFuture = manager.getWorkInfosForUniqueWork(WidgetRefreshPolicy.refreshWorkName(widgetId))
+        val executor = java.util.concurrent.Executor { command -> runOnUiThread(command) }
+        var periodicStates: List<WidgetWorkState>? = null
+        var oneTimeStates: List<WidgetWorkRequestState>? = null
+
+        fun renderWhenReady() {
+            val periodic = periodicStates ?: return
+            val oneTime = oneTimeStates ?: return
+            if (isFinishing || isDestroyed || diagnosticText !== view || queryGeneration != diagnosticQueryGeneration) return
+            val latestDiagnostic = WidgetDiagnostics.get(this, widgetId)
+            val workStatus = combinedWidgetWorkStatus(
+                latestRelevantWidgetWorkState(periodic),
+                exactWidgetWorkState(oneTime, latestDiagnostic.currentOneTimeWorkId)
+            )
+            view.text = renderWidgetDiagnostic(
+                diagnostic = latestDiagnostic,
+                now = System.currentTimeMillis(),
+                workManagerStatus = workStatus ?: latestDiagnostic.workStatus
+            )
+        }
+
+        periodicFuture.addListener({
+            periodicStates = runCatching { periodicFuture.get().map { it.state.toWidgetWorkState() } }.getOrDefault(emptyList())
+            renderWhenReady()
+        }, executor)
+        oneTimeFuture.addListener({
+            oneTimeStates = runCatching {
+                oneTimeFuture.get().map { WidgetWorkRequestState(it.id.toString(), it.state.toWidgetWorkState()) }
+            }.getOrDefault(emptyList())
+            renderWhenReady()
+        }, executor)
+    }
+
+    private fun WorkInfo.State.toWidgetWorkState(): WidgetWorkState = when (this) {
+        WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> WidgetWorkState.PENDING
+        WorkInfo.State.RUNNING -> WidgetWorkState.RUNNING
+        WorkInfo.State.SUCCEEDED -> WidgetWorkState.SUCCEEDED
+        WorkInfo.State.FAILED -> WidgetWorkState.FAILED
+        WorkInfo.State.CANCELLED -> WidgetWorkState.CANCELLED
+    }
 
     private fun collectionNames(): List<String> {
         val collections = VaresaStore(this).collections.keys.sortedBy { it.lowercase() }

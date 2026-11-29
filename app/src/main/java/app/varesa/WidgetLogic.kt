@@ -128,6 +128,30 @@ internal fun restoredWidgetFileName(fileName: String, oldId: Int, newId: Int): S
         ?.replaceFirst(oldPrefix, "widget-$newId-")
 }
 
+internal data class WidgetArtworkRestoreResult(
+    val media: List<WidgetMedia>,
+    val failedCopies: Int
+) {
+    val needsRefetch: Boolean get() = failedCopies > 0
+}
+
+/** Retains only media whose artwork copy succeeded and compacts the resulting slots. */
+internal fun migrateWidgetArtworkMetadata(
+    media: List<WidgetMedia>,
+    copyArtwork: (oldSlot: Int, item: WidgetMedia, newSlot: Int) -> Boolean
+): WidgetArtworkRestoreResult {
+    val restored = mutableListOf<WidgetMedia>()
+    var failedCopies = 0
+    media.forEachIndexed { oldSlot, item ->
+        val newSlot = restored.size
+        if (copyArtwork(oldSlot, item, newSlot)) restored += item else failedCopies++
+    }
+    return WidgetArtworkRestoreResult(restored, failedCopies)
+}
+
+internal fun shouldMigrateRestoredWidget(oldWidgetId: Int, newWidgetId: Int): Boolean =
+    oldWidgetId != newWidgetId
+
 internal fun widgetWriteAllowed(isBound: Boolean, isRetired: Boolean): Boolean = isBound && !isRetired
 
 internal fun trustedWidgetConfigureCaller(
@@ -141,6 +165,13 @@ internal object WidgetRefreshLocks {
 
     suspend fun <T> withWidgetLock(widgetId: Int, block: suspend () -> T): T =
         locks.computeIfAbsent(widgetId) { Mutex() }.withLock { block() }
+}
+
+internal object WidgetOneTimeScheduleLocks {
+    private val locks = ConcurrentHashMap<Int, Any>()
+
+    fun <T> withWidgetLock(widgetId: Int, action: () -> T): T =
+        synchronized(locks.computeIfAbsent(widgetId) { Any() }) { action() }
 }
 
 internal object WidgetMutationGate {
@@ -158,15 +189,15 @@ internal object WidgetMutationGate {
     }
 
     fun migrate(oldId: Int, newId: Int, action: () -> Unit) {
+        // An identical restored ID already owns the active configuration. Treat
+        // this as a no-op so callers cannot accidentally retire that instance.
+        if (oldId == newId) return
         val oldLock = locks.computeIfAbsent(oldId) { Any() }
         val newLock = locks.computeIfAbsent(newId) { Any() }
         val first = if (oldId <= newId) oldLock else newLock
         val second = if (oldId <= newId) newLock else oldLock
         synchronized(first) {
-            if (oldId == newId) {
-                retiredIds.add(oldId)
-                action()
-            } else synchronized(second) {
+            synchronized(second) {
                 retiredIds.add(oldId)
                 retiredIds.remove(newId)
                 action()

@@ -229,6 +229,78 @@ class WidgetLogicTest {
     }
 
     @Test
+    fun restoredArtworkMetadataOnlyKeepsFilesThatCopiedSuccessfully() {
+        val items = listOf(
+            media("copy-ok", WidgetMediaKind.ARTWORK),
+            media("copy-failed", WidgetMediaKind.ARTWORK)
+        )
+        val copySlots = mutableListOf<Pair<Int, Int>>()
+
+        val restored = migrateWidgetArtworkMetadata(items) { oldSlot, item, newSlot ->
+            copySlots += oldSlot to newSlot
+            item.identity == "copy-ok"
+        }
+
+        assertEquals(listOf(items.first()), restored.media)
+        assertEquals(1, restored.failedCopies)
+        assertTrue(restored.needsRefetch)
+        assertEquals(listOf(0 to 0, 1 to 1), copySlots)
+    }
+
+    @Test
+    fun successfulArtworkRestorationPreservesAllMetadataAndCompactsSlots() {
+        val items = listOf(
+            media("first", WidgetMediaKind.ARTWORK),
+            media("second", WidgetMediaKind.VIDEO)
+        )
+        val copySlots = mutableListOf<Pair<Int, Int>>()
+
+        val restored = migrateWidgetArtworkMetadata(items) { oldSlot, _, newSlot ->
+            copySlots += oldSlot to newSlot
+            true
+        }
+
+        assertEquals(items, restored.media)
+        assertEquals(0, restored.failedCopies)
+        assertFalse(restored.needsRefetch)
+        assertEquals(listOf(0 to 0, 1 to 1), copySlots)
+    }
+
+    @Test
+    fun failedEarlyArtworkCopyDoesNotShiftLaterFileMetadataIncorrectly() {
+        val items = listOf(
+            media("missing", WidgetMediaKind.ARTWORK),
+            media("available", WidgetMediaKind.ARTWORK)
+        )
+        var copiedTargetSlot = -1
+
+        val restored = migrateWidgetArtworkMetadata(items) { oldSlot, _, newSlot ->
+            if (oldSlot == 0) false else {
+                copiedTargetSlot = newSlot
+                true
+            }
+        }
+
+        assertEquals(listOf(items.last()), restored.media)
+        assertEquals(0, copiedTargetSlot)
+        assertEquals(1, restored.failedCopies)
+        assertTrue(restored.needsRefetch)
+    }
+
+    @Test
+    fun restorationWithIdenticalWidgetIdsMustNotMigrateOrRetireTheWidget() {
+        val widgetId = 81_234
+        var migrationActionRan = false
+        WidgetMutationGate.activate(widgetId)
+        WidgetMutationGate.migrate(widgetId, widgetId) { migrationActionRan = true }
+
+        assertFalse(shouldMigrateRestoredWidget(oldWidgetId = widgetId, newWidgetId = widgetId))
+        assertFalse(migrationActionRan)
+        assertEquals(7, WidgetMutationGate.withActive(widgetId, { true }) { 7 })
+        assertTrue(shouldMigrateRestoredWidget(oldWidgetId = 81, newWidgetId = 82))
+    }
+
+    @Test
     fun deletedWidgetCannotPersistOrRenderAfterItIsNoLongerBound() {
         assertTrue(widgetWriteAllowed(isBound = true, isRetired = false))
         assertFalse(widgetWriteAllowed(isBound = false, isRetired = false))

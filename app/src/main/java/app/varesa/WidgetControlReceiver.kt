@@ -17,8 +17,7 @@ class WidgetControlReceiver : BroadcastReceiver() {
             ACTION_REFRESH -> WidgetRefreshScheduler.enqueueRefresh(
                 context,
                 widgetId,
-                manual = true,
-                replaceExisting = true
+                manual = true
             )
             ACTION_TOGGLE_PAUSE -> {
                 val settings = WidgetStateStore.settings(context, widgetId).let { it.copy(paused = !it.paused) }

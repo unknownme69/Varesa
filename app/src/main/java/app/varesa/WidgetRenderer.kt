@@ -12,7 +12,9 @@ import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import coil.Coil
+import coil.decode.DataSource
 import coil.request.CachePolicy
+import coil.request.ErrorResult
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import kotlinx.coroutines.CancellationException
@@ -28,7 +30,10 @@ internal object WidgetRenderer {
     fun updateFromCache(context: Context, widgetId: Int) {
         val manager = AppWidgetManager.getInstance(context)
         val activeIds = manager.getAppWidgetIds(android.content.ComponentName(context, VaresaWidgetProvider::class.java))
-        if (!WidgetStateStore.isActiveWidget(context, widgetId, activeIds)) return
+        if (!WidgetStateStore.isActiveWidget(context, widgetId, activeIds)) {
+            WidgetDiagnostics.log(context, widgetId, "remote_views_skipped_widget_not_active")
+            return
+        }
         val options = manager.getAppWidgetOptions(widgetId)
         val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, WidgetSizePolicy.MIN_WIDTH_DP)
         val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, WidgetSizePolicy.MIN_HEIGHT_DP)
@@ -50,12 +55,43 @@ internal object WidgetRenderer {
 
         val ids = tileIds.take(layout.tileCount)
         val maxPixels = tileSizePixels(context, width, height, layout)
+        var decodedCount = 0
         ids.forEachIndexed { slot, viewId ->
             val item = media.getOrNull(slot)
-            val bitmap = item?.let { WidgetStateStore.readBitmap(context, widgetId, it, slot, maxPixels) }
+            val bitmap = item?.let {
+                try {
+                    WidgetStateStore.readBitmap(context, widgetId, it, slot, maxPixels)
+                } catch (error: Exception) {
+                    WidgetDiagnostics.update(
+                        context,
+                        widgetId,
+                        status = "Artwork unavailable",
+                        stage = "cached_bitmap_decode",
+                        failureStage = "cached_bitmap_decode",
+                        error = "${error.javaClass.simpleName}: ${error.message.orEmpty()}"
+                    )
+                    null
+                }
+            }
             if (item == null || bitmap == null) {
+                if (item != null) {
+                    val error = if (!WidgetStateStore.bitmapFileExists(context, widgetId, item, slot)) {
+                        "Cached image file is missing."
+                    } else {
+                        "Cached image file exists but could not be decoded."
+                    }
+                    WidgetDiagnostics.update(
+                        context,
+                        widgetId,
+                        status = "Artwork unavailable",
+                        stage = "cached_bitmap_decode",
+                        failureStage = "cached_bitmap_decode",
+                        error = error
+                    )
+                }
                 views.setViewVisibility(viewId, View.GONE)
             } else {
+                decodedCount++
                 views.setViewVisibility(viewId, View.VISIBLE)
                 views.setImageViewBitmap(viewId, bitmap)
                 views.setContentDescription(
@@ -66,58 +102,210 @@ internal object WidgetRenderer {
             }
         }
         val latestIds = manager.getAppWidgetIds(android.content.ComponentName(context, VaresaWidgetProvider::class.java))
-        WidgetStateStore.withActiveWidget(context, widgetId, latestIds) {
-            manager.updateAppWidget(widgetId, views)
+        val updated = try {
+            WidgetStateStore.withActiveWidget(context, widgetId, latestIds) {
+                manager.updateAppWidget(widgetId, views)
+                true
+            }
+        } catch (error: Exception) {
+            WidgetDiagnostics.update(
+                context,
+                widgetId,
+                status = "Failed",
+                stage = "remote_views_update",
+                failureStage = "remote_views_update",
+                error = "${error.javaClass.simpleName}: ${error.message.orEmpty()}"
+            )
+            throw error
         }
+        val currentDiagnostic = WidgetDiagnostics.get(context, widgetId)
+        WidgetDiagnostics.record(
+            context,
+            widgetId,
+            updateWidgetDiagnostic(
+                current = currentDiagnostic,
+                now = System.currentTimeMillis(),
+                decodedImages = decodedCount
+            )
+        )
+        WidgetDiagnostics.log(context, widgetId, if (updated == true) "remote_views_updated" else "remote_views_skipped_widget_not_active", "cached_media=${media.size}")
     }
 
-    suspend fun updateWithCandidates(context: Context, widgetId: Int, candidates: List<WidgetMedia>) {
+    suspend fun updateWithCandidates(
+        context: Context,
+        widgetId: Int,
+        candidates: List<WidgetMedia>,
+        catalogueItemCount: Int = candidates.size,
+        emptyCandidateFailureStage: String = "catalogue",
+        clearMediaOnEmpty: Boolean = false
+    ) {
         val manager = AppWidgetManager.getInstance(context)
         val provider = android.content.ComponentName(context, VaresaWidgetProvider::class.java)
         val activeIds = manager.getAppWidgetIds(provider)
-        if (!WidgetStateStore.isActiveWidget(context, widgetId, activeIds)) return
+        if (!WidgetStateStore.isActiveWidget(context, widgetId, activeIds)) {
+            WidgetDiagnostics.log(context, widgetId, "image_pipeline_skipped_widget_not_active")
+            return
+        }
         WidgetStateStore.cleanupOrphanedArtwork(context, widgetId, activeIds)
         val options = manager.getAppWidgetOptions(widgetId)
         val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, WidgetSizePolicy.MIN_WIDTH_DP)
         val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, WidgetSizePolicy.MIN_HEIGHT_DP)
         val layout = widgetLayoutForSize(width, height)
         val targetPixels = tileSizePixels(context, width, height, layout)
-        val loaded = mutableListOf<WidgetMedia>()
         val cacheToken = WidgetStateStore.newCacheToken()
-
-        for (candidate in candidates.asSequence().take(layout.tileCount * 2)) {
-            if (loaded.size >= layout.tileCount) break
-            if (WidgetDevicePolicy.shouldDefer(context)) break
-            val request = ImageRequest.Builder(context)
-                .data(candidate.imageUrl)
-                .size(targetPixels, targetPixels)
-                .allowHardware(false)
-                .memoryCachePolicy(CachePolicy.ENABLED)
-                .diskCachePolicy(CachePolicy.ENABLED)
-                .networkCachePolicy(CachePolicy.ENABLED)
-                .build()
-            val result = try {
-                Coil.imageLoader(context).execute(request)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
+        val imageLoader = object : WidgetImageLoader<Bitmap> {
+            override suspend fun load(url: String): WidgetImageLoad<Bitmap> {
+                WidgetDevicePolicy.deferReason(context)?.let { throw DeviceConditionChangedException(it) }
+                val domain = widgetImageDomain(url)
+                WidgetDiagnostics.log(context, widgetId, "coil_request_started", "domain=$domain")
+                val request = ImageRequest.Builder(context)
+                    .data(url)
+                    .size(targetPixels, targetPixels)
+                    .allowHardware(false)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .networkCachePolicy(CachePolicy.ENABLED)
+                    .build()
+                val result = try {
+                    Coil.imageLoader(context).execute(request)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    val message = "${error.javaClass.simpleName}: ${error.message.orEmpty()}"
+                    WidgetDiagnostics.log(context, widgetId, "coil_request_exception", "domain=$domain ${redactWidgetDiagnostic(message)}")
+                    return WidgetImageLoad.Failure("$domain: ${redactWidgetDiagnostic(message)}")
+                }
+                var downloadedFromNetwork = false
+                val drawable = when (result) {
+                    is SuccessResult -> {
+                        downloadedFromNetwork = result.dataSource == DataSource.NETWORK
+                        WidgetDiagnostics.log(
+                            context,
+                            widgetId,
+                            "coil_request_succeeded",
+                            "domain=$domain source=${result.dataSource}"
+                        )
+                        if (result.dataSource == DataSource.NETWORK) {
+                            WidgetDiagnostics.log(context, widgetId, "coil_network_download_succeeded", "domain=$domain")
+                        }
+                        result.drawable
+                    }
+                    is ErrorResult -> {
+                        val cause = result.throwable
+                        val message = "${cause.javaClass.simpleName}: ${cause.message.orEmpty()}"
+                        WidgetDiagnostics.log(context, widgetId, "coil_error_result", "domain=$domain ${redactWidgetDiagnostic(message)}")
+                        return WidgetImageLoad.Failure("$domain: ${redactWidgetDiagnostic(message)}")
+                    }
+                    else -> return WidgetImageLoad.Failure("Image loader returned no drawable.")
+                }
+                val bitmap = drawable.toWidgetBitmap(targetPixels)
+                    ?: return WidgetImageLoad.Failure("Loaded drawable could not be converted to a bitmap.")
+                return WidgetImageLoad.Success(bitmap, downloadedFromNetwork = downloadedFromNetwork)
             }
-            val drawable = (result as? SuccessResult)?.drawable ?: continue
-            val bitmap = drawable.toWidgetBitmap(targetPixels) ?: continue
-            val slot = loaded.size
-            val currentIds = manager.getAppWidgetIds(provider)
-            if (WidgetStateStore.saveBitmapIfActive(context, widgetId, currentIds, slot, cacheToken, bitmap)) {
-                loaded += candidate.copy(cacheToken = cacheToken)
-            }
-            bitmap.recycle()
         }
+        val persistence = object : WidgetImagePersistence<Bitmap> {
+            override fun saveBitmap(widgetId: Int, slot: Int, token: String, image: Bitmap): Boolean = try {
+                val currentIds = manager.getAppWidgetIds(provider)
+                val saved = WidgetStateStore.saveBitmapIfActive(context, widgetId, currentIds, slot, token, image)
+                val fileExists = saved && WidgetStateStore.bitmapFileExists(context, widgetId, slot, token)
+                WidgetDiagnostics.log(
+                    context,
+                    widgetId,
+                    if (fileExists) "bitmap_file_saved_and_exists" else "bitmap_file_save_failed",
+                    "slot=$slot"
+                )
+                fileExists
+            } catch (error: Exception) {
+                WidgetDiagnostics.log(context, widgetId, "bitmap_file_save_exception", "${error.javaClass.simpleName}: ${error.message.orEmpty()}")
+                false
+            } finally {
+                if (!image.isRecycled) image.recycle()
+            }
 
-        if (loaded.isNotEmpty() || candidates.isEmpty()) {
-            val currentIds = manager.getAppWidgetIds(provider)
-            WidgetStateStore.saveMediaIfActive(context, widgetId, currentIds, loaded)
+            override fun saveMedia(widgetId: Int, media: List<WidgetMedia>): Boolean {
+                return try {
+                    val currentIds = manager.getAppWidgetIds(provider)
+                    val saved = WidgetStateStore.saveMediaIfActive(context, widgetId, currentIds, media)
+                    WidgetDiagnostics.log(context, widgetId, if (saved) "media_metadata_persisted" else "media_metadata_persist_failed", "items=${media.size}")
+                    saved
+                } catch (error: Exception) {
+                    WidgetDiagnostics.log(context, widgetId, "media_metadata_persist_exception", "${error.javaClass.simpleName}: ${error.message.orEmpty()}")
+                    false
+                }
+            }
+
+            override fun canDecode(widgetId: Int, slot: Int, media: WidgetMedia): Boolean {
+                return try {
+                    val decoded = WidgetStateStore.readBitmap(context, widgetId, media, slot, targetPixels)
+                    decoded?.recycle()
+                    WidgetDiagnostics.log(context, widgetId, if (decoded != null) "cached_bitmap_decoded" else "cached_bitmap_decode_failed", "slot=$slot")
+                    decoded != null
+                } catch (error: Exception) {
+                    WidgetDiagnostics.log(context, widgetId, "cached_bitmap_decode_exception", "${error.javaClass.simpleName}: ${error.message.orEmpty()}")
+                    false
+                }
+            }
+
+            override fun cacheDecodeFailure(widgetId: Int, slot: Int, media: WidgetMedia): String =
+                if (!WidgetStateStore.bitmapFileExists(context, widgetId, media, slot)) {
+                    "Saved image file is missing when read back."
+                } else {
+                    "Saved image file exists but its bitmap cannot be decoded."
+                }
+        }
+        val result = runWidgetImagePipeline(
+            widgetId = widgetId,
+            candidates = candidates,
+            tileCount = layout.tileCount,
+            cacheToken = cacheToken,
+            loader = imageLoader,
+            persistence = persistence,
+            emptyCandidateFailureStage = emptyCandidateFailureStage,
+            clearMediaOnEmpty = clearMediaOnEmpty
+        ) { progress ->
+            WidgetDiagnostics.update(
+                context,
+                widgetId,
+                status = "Running",
+                stage = progress.stage,
+                catalogueCount = catalogueItemCount,
+                progress = progress
+            )
+        }
+        WidgetDiagnostics.update(
+            context,
+            widgetId,
+            status = "Running",
+            stage = result.failureStage ?: "rendering_cached_artwork",
+            catalogueCount = catalogueItemCount,
+            progress = WidgetImagePipelineProgress(
+                stage = result.failureStage ?: "rendering_cached_artwork",
+                validUrlCandidates = result.validUrlCandidates,
+                successfulDownloads = result.successfulDownloads,
+                savedFiles = result.savedFiles,
+                metadataPersisted = result.metadataPersisted,
+                decodedImages = result.decodedImages,
+                failureStage = result.failureStage,
+                errorMessage = result.errorMessage
+            ),
+            failureStage = result.failureStage,
+            error = result.errorMessage
+        )
+        if (result.failureStage != null) {
+            WidgetDiagnostics.log(context, widgetId, result.failureStage, result.errorMessage)
         }
         updateFromCache(context, widgetId)
+        val persisted = WidgetDiagnostics.get(context, widgetId)
+        val finalFailureStage = result.failureStage ?: persisted.failureStage
+        WidgetDiagnostics.update(
+            context,
+            widgetId,
+            status = widgetRefreshOutcomeLabel(finalFailureStage, persisted.decodedImages),
+            stage = finalFailureStage ?: "complete",
+            catalogueCount = catalogueItemCount,
+            failureStage = finalFailureStage,
+            error = result.errorMessage ?: persisted.errorMessage
+        )
     }
 
     private fun tileSizePixels(context: Context, widthDp: Int, heightDp: Int, layout: WidgetLayoutKind): Int {
