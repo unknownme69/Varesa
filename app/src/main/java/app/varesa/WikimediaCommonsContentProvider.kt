@@ -244,9 +244,17 @@ class WikimediaCommonsContentProvider internal constructor(
         val ext = info.optJSONObject("extmetadata")
         val licenceShort = ext?.optJSONObject("LicenseShortName")?.optString("value")?.takeIf { it.isNotBlank() }
         val licenceUrl = ext?.optJSONObject("LicenseUrl")?.optString("value")?.takeIf { it.isNotBlank() }?.let { WebUrl.parseOrNull(it) }
-        val artist = ext?.optJSONObject("Artist")?.optString("value")?.takeIf { it.isNotBlank() }
-        val credit = ext?.optJSONObject("Credit")?.optString("value")?.takeIf { it.isNotBlank() }
-        val description = ext?.optJSONObject("ImageDescription")?.optString("value")?.takeIf { it.isNotBlank() }
+        // Commons extmetadata fields frequently contain raw HTML and HTML entities.
+        // Sanitize them before they reach the UI so attribution is never rendered as markup.
+        val artist = HtmlSanitizer.sanitize(
+            ext?.optJSONObject("Artist")?.optString("value")?.takeIf { it.isNotBlank() }
+        )
+        val credit = HtmlSanitizer.sanitize(
+            ext?.optJSONObject("Credit")?.optString("value")?.takeIf { it.isNotBlank() }
+        )
+        val description = HtmlSanitizer.sanitize(
+            ext?.optJSONObject("ImageDescription")?.optString("value")?.takeIf { it.isNotBlank() }
+        )
 
         val providerId = identity.id
         val remoteId = title
