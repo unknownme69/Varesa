@@ -66,6 +66,22 @@ class MediaRightsService(
                 .any { review.permits(asset, it, nowEpochMillis) }
         }
 
+    /**
+     * Filter a list of assets to those permitted for the widget: both remote display
+     * and widget bitmap persistence must be explicitly permitted for the individual
+     * asset. Permission for one use never implies the other. Assets that fail either
+     * check are ineligible for the widget and are reported as a shortfall rather than
+     * being displayed or persisted.
+     */
+    fun assetsPermittedForWidget(
+        assets: List<MediaAsset>,
+        nowEpochMillis: Long = System.currentTimeMillis()
+    ): List<MediaAsset> =
+        assets.filter { asset ->
+            review.permits(asset, MediaUse.REMOTE_DISPLAY, nowEpochMillis) &&
+                review.permits(asset, MediaUse.WIDGET_PERSISTENCE, nowEpochMillis)
+        }
+
     /** Total number of reviewed (VERIFIED) assets tracked by the review layer. */
     fun reviewedAssetCount(): Int = review.reviewCount()
 }

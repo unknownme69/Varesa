@@ -144,6 +144,35 @@ class MediaRightsServiceTest {
     }
 
     @Test
+    fun assetsPermittedForWidgetRequiresBothDisplayAndPersistence() = runBlocking {
+        // Display only: not permitted for the widget.
+        review.review(
+            posterId,
+            MediaPermissions(reviewStatus = RightsReviewStatus.VERIFIED, permittedUses = setOf(MediaUse.REMOTE_DISPLAY))
+        )
+        // Persistence only: not permitted for the widget.
+        review.review(
+            coverId,
+            MediaPermissions(reviewStatus = RightsReviewStatus.VERIFIED, permittedUses = setOf(MediaUse.WIDGET_PERSISTENCE))
+        )
+        // Both: permitted for the widget.
+        review.review(
+            videoId,
+            MediaPermissions(
+                reviewStatus = RightsReviewStatus.VERIFIED,
+                permittedUses = setOf(MediaUse.REMOTE_DISPLAY, MediaUse.WIDGET_PERSISTENCE)
+            )
+        )
+        service.cacheReviewedAssets(listOf(posterAsset(), coverAsset(), videoAsset()), now)
+
+        val permitted = service.assetsPermittedForWidget(
+            listOf(posterAsset(), coverAsset(), videoAsset()), now
+        )
+        assertEquals(1, permitted.size)
+        assertEquals(videoId, permitted.single().id)
+    }
+
+    @Test
     fun getAssetReturnsRawMetadataWithoutRightsCheck() = runBlocking {
         service.cacheReviewedAssets(listOf(posterAsset()), now)
         val raw = service.getAsset(posterId, now)

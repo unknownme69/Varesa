@@ -499,6 +499,184 @@ class WidgetLogicTest {
         assertEquals(rotateWidgetMedia(items, 2), rotateWidgetMedia(items, 2))
     }
 
+    @Test
+    fun widgetArtworkCandidatesIncludePosterAndCoverButExcludeVideo() {
+        val now = 1_700_000_000_000L
+        val service = rightsServiceWithReview { review ->
+            review.review(
+                ProviderQualifiedId(ProviderId("kitsu"), "hunter:poster"),
+                MediaPermissions(
+                    reviewStatus = RightsReviewStatus.VERIFIED,
+                    permittedUses = setOf(MediaUse.REMOTE_DISPLAY, MediaUse.WIDGET_PERSISTENCE)
+                )
+            )
+            review.review(
+                ProviderQualifiedId(ProviderId("kitsu"), "hunter:cover"),
+                MediaPermissions(
+                    reviewStatus = RightsReviewStatus.VERIFIED,
+                    permittedUses = setOf(MediaUse.REMOTE_DISPLAY, MediaUse.WIDGET_PERSISTENCE)
+                )
+            )
+            review.review(
+                ProviderQualifiedId(ProviderId("kitsu"), "hunter:video"),
+                MediaPermissions(
+                    reviewStatus = RightsReviewStatus.VERIFIED,
+                    permittedUses = setOf(MediaUse.REMOTE_DISPLAY)
+                )
+            )
+        }
+        val poster = reviewedAsset("hunter", MediaKind.POSTER, "https://images.example/hunter-poster.jpg")
+        val cover = reviewedAsset("hunter", MediaKind.COVER, "https://images.example/hunter-cover.jpg")
+        val video = reviewedAsset("hunter", MediaKind.VIDEO_LINK, "https://www.youtube.com/watch?v=xyz")
+
+        val candidates = widgetMediaFromAssets(service.assetsPermittedForWidget(listOf(poster, cover, video), now))
+
+        assertEquals(2, candidates.size)
+        assertTrue(candidates.all { it.kind == WidgetMediaKind.ARTWORK })
+        assertTrue(candidates.any { it.imageUrl.contains("poster") })
+        assertTrue(candidates.any { it.imageUrl.contains("cover") })
+        assertFalse(candidates.any { it.imageUrl.contains("youtube.com") })
+        assertTrue(candidates.all { it.animeId == "hunter" })
+        assertTrue(candidates.all { it.identity.startsWith("kitsu:hunter:") })
+    }
+
+    @Test
+    fun widgetArtworkCandidatesCollapseDuplicateMediaUrls() {
+        val now = 1_700_000_000_000L
+        val service = rightsServiceWithReview { review ->
+            review.review(
+                ProviderQualifiedId(ProviderId("kitsu"), "42:poster"),
+                MediaPermissions(
+                    reviewStatus = RightsReviewStatus.VERIFIED,
+                    permittedUses = setOf(MediaUse.REMOTE_DISPLAY, MediaUse.WIDGET_PERSISTENCE)
+                )
+            )
+            review.review(
+                ProviderQualifiedId(ProviderId("kitsu"), "42:cover"),
+                MediaPermissions(
+                    reviewStatus = RightsReviewStatus.VERIFIED,
+                    permittedUses = setOf(MediaUse.REMOTE_DISPLAY, MediaUse.WIDGET_PERSISTENCE)
+                )
+            )
+        }
+        val sharedUrl = "https://images.example/42-same-image.jpg"
+        val poster = reviewedAsset("42", MediaKind.POSTER, sharedUrl)
+        val cover = reviewedAsset("42", MediaKind.COVER, sharedUrl)
+
+        val candidates = widgetMediaFromAssets(service.assetsPermittedForWidget(listOf(poster, cover), now))
+
+        // The same image under two asset identities is one artwork, not a collection.
+        assertEquals(1, candidates.size)
+    }
+
+    @Test
+    fun widgetArtworkCandidatesOnlyIncludeStillArtworkKinds() {
+        val now = 1_700_000_000_000L
+        val service = rightsServiceWithReview { review ->
+            review.review(
+                ProviderQualifiedId(ProviderId("commons"), "illustration:illustration"),
+                MediaPermissions(
+                    reviewStatus = RightsReviewStatus.VERIFIED,
+                    permittedUses = setOf(MediaUse.REMOTE_DISPLAY, MediaUse.WIDGET_PERSISTENCE)
+                )
+            )
+            review.review(
+                ProviderQualifiedId(ProviderId("kitsu"), "42:video-link"),
+                MediaPermissions(
+                    reviewStatus = RightsReviewStatus.VERIFIED,
+                    permittedUses = setOf(MediaUse.REMOTE_DISPLAY, MediaUse.WIDGET_PERSISTENCE)
+                )
+            )
+        }
+        val illustration = reviewedAsset("illustration", MediaKind.ILLUSTRATION, "https://commons.example/illustration.jpg")
+        val videoLink = reviewedAsset("42", MediaKind.VIDEO_LINK, "https://www.youtube.com/watch?v=abc")
+
+        val candidates = widgetMediaFromAssets(service.assetsPermittedForWidget(listOf(illustration, videoLink), now))
+
+        assertEquals(1, candidates.size)
+        assertEquals(WidgetMediaKind.ARTWORK, candidates.single().kind)
+        assertTrue(candidates.single().imageUrl.contains("commons.example"))
+    }
+
+    @Test
+    fun unreviewedAssetsYieldNoWidgetCandidates() {
+        val now = 1_700_000_000_000L
+        val service = MediaRightsService(
+            review = MediaRightsReview(),
+            cache = NormalizedCache(InMemoryCacheStorage())
+        )
+        val poster = unreviewedAsset("hunter", MediaKind.POSTER, "https://images.example/hunter-poster.jpg")
+
+        val candidates = widgetMediaFromAssets(service.assetsPermittedForWidget(listOf(poster), now))
+
+        // No review decision: default-denied, honest shortfall, nothing fabricated.
+        assertTrue(candidates.isEmpty())
+    }
+
+    @Test
+    fun widgetArtworkIsolatedByStableAssetIdentity() {
+        val now = 1_700_000_000_000L
+        val service = rightsServiceWithReview { review ->
+            review.review(
+                ProviderQualifiedId(ProviderId("kitsu"), "42:poster"),
+                MediaPermissions(
+                    reviewStatus = RightsReviewStatus.VERIFIED,
+                    permittedUses = setOf(MediaUse.REMOTE_DISPLAY, MediaUse.WIDGET_PERSISTENCE)
+                )
+            )
+            review.review(
+                ProviderQualifiedId(ProviderId("commons"), "42:poster"),
+                MediaPermissions(
+                    reviewStatus = RightsReviewStatus.VERIFIED,
+                    permittedUses = setOf(MediaUse.REMOTE_DISPLAY, MediaUse.WIDGET_PERSISTENCE)
+                )
+            )
+        }
+        val kitsuPoster = reviewedAsset("42", MediaKind.POSTER, "https://kitsu.example/42-poster.jpg")
+        val commonsPoster = reviewedAsset("42", MediaKind.POSTER, "https://commons.example/42-poster.jpg")
+
+        val candidates = widgetMediaFromAssets(service.assetsPermittedForWidget(listOf(kitsuPoster, commonsPoster), now))
+
+        // Different providers' assets remain distinct even for the same title.
+        assertEquals(2, candidates.size)
+        assertTrue(candidates.any { it.identity == "kitsu:42:poster" })
+        assertTrue(candidates.any { it.identity == "commons:42:poster" })
+    }
+
+    private fun rightsServiceWithReview(configure: (MediaRightsReview) -> Unit): MediaRightsService {
+        val review = MediaRightsReview()
+        configure(review)
+        return MediaRightsService(
+            review = review,
+            cache = NormalizedCache(InMemoryCacheStorage())
+        )
+    }
+
+    private fun reviewedAsset(id: String, kind: MediaKind, url: String): MediaAsset =
+        MediaAsset(
+            id = ProviderQualifiedId(ProviderId("kitsu"), "$id:${kind.name}"),
+            entityIds = setOf(ContentEntityId("varesa:anime:kitsu:$id")),
+            kind = kind,
+            mediaUrl = WebUrl(url),
+            canonicalSourceUrl = WebUrl("https://kitsu.io/anime/$id"),
+            permissions = MediaPermissions(
+                reviewStatus = RightsReviewStatus.VERIFIED,
+                permittedUses = setOf(MediaUse.REMOTE_DISPLAY, MediaUse.WIDGET_PERSISTENCE)
+            ),
+            retrievedAtEpochMillis = 1_700_000_000_000L
+        )
+
+    private fun unreviewedAsset(id: String, kind: MediaKind, url: String): MediaAsset =
+        MediaAsset(
+            id = ProviderQualifiedId(ProviderId("kitsu"), "$id:${kind.name}"),
+            entityIds = setOf(ContentEntityId("varesa:anime:kitsu:$id")),
+            kind = kind,
+            mediaUrl = WebUrl(url),
+            canonicalSourceUrl = WebUrl("https://kitsu.io/anime/$id"),
+            permissions = MediaPermissions(),
+            retrievedAtEpochMillis = 1_700_000_000_000L
+        )
+
     private fun media(id: String, kind: WidgetMediaKind) = WidgetMedia(
         identity = id,
         animeId = id,

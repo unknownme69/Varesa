@@ -153,6 +153,11 @@ internal class WidgetRefreshWorker(
             var catalogueItemCount = 0
             WidgetDevicePolicy.monitor(applicationContext) {
                 val store = VaresaStore(applicationContext)
+                val rightsService = MediaRightsService(
+                    review = MediaRightsReview(),
+                    cache = NormalizedCache(InMemoryCacheStorage())
+                )
+                val now = System.currentTimeMillis()
                 val automatic = if (settings.mode == WidgetFeedMode.SAVED) {
                     emptyList()
                 } else {
@@ -174,10 +179,18 @@ internal class WidgetRefreshWorker(
                         WidgetDiagnostics.update(applicationContext, widgetId, status = "Deferred", stage = deferReason)
                         return@monitor
                     }
-                    widgetMediaForAnime(catalogue.items)
+                    // Only still-artwork assets that are explicitly permitted for remote
+                    // display and widget persistence may become widget candidates. A
+                    // Kitsu poster/cover that has not been rights-reviewed is ineligible
+                    // and is reported as a shortfall rather than downloaded or persisted.
+                    val automaticAssets = catalogue.items.flatMap { it.toNormalizedRecord().assets }
+                    val permittedAutomatic = rightsService.assetsPermittedForWidget(automaticAssets, now)
+                    widgetMediaFromAssets(permittedAutomatic)
                 }
                 val savedItems = savedItemsForWidget(settings, store.savedAnime, store.collections)
-                val saved = widgetMediaForAnime(savedItems)
+                val savedAssets = savedItems.flatMap { it.toNormalizedRecord().assets }
+                val permittedSaved = rightsService.assetsPermittedForWidget(savedAssets, now)
+                val saved = widgetMediaFromAssets(permittedSaved)
                 val candidates = selectWidgetMedia(settings.mode, automatic, saved)
                 // Rotate eligible images so a different window is shown on each refresh,
                 // then persist the advanced offset for the next cycle.

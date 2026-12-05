@@ -49,6 +49,40 @@ internal object WidgetSizePolicy {
     const val ADAPTIVE_THRESHOLD_DP = 160
 }
 
+/** Still-image media asset kinds that qualify as widget artwork. Video is never artwork. */
+internal val WidgetArtworkKinds = setOf(MediaKind.POSTER, MediaKind.COVER, MediaKind.ILLUSTRATION)
+
+/**
+ * Builds widget artwork candidates from media assets that have already been
+ * rights-permitted for the widget (see [MediaRightsService.assetsPermittedForWidget]).
+ *
+ * Only still-artwork assets are included; video thumbnails and video links are never
+ * treated as artwork images. Duplicate media URLs are collapsed so one image is never
+ * presented as a collection, and every candidate keeps a stable, provider-qualified
+ * identity tied to its source asset.
+ *
+ * Returns an empty list (an honest shortfall) when no artwork asset is available.
+ */
+internal fun widgetMediaFromAssets(
+    assets: List<MediaAsset>,
+): List<WidgetMedia> {
+    val seenUrls = HashSet<String>()
+    return assets
+        .filter { it.kind in WidgetArtworkKinds }
+        .filter { seenUrls.add(it.mediaUrl.value) }
+        .map { asset ->
+            val entityId = asset.entityIds.firstOrNull()?.value ?: asset.id.remoteId
+            WidgetMedia(
+                identity = "${asset.id.providerId.value}:${asset.id.remoteId}",
+                animeId = entityId,
+                imageUrl = asset.mediaUrl.value,
+                sourceUrl = asset.canonicalSourceUrl.value,
+                kind = WidgetMediaKind.ARTWORK,
+                cacheToken = ""
+            )
+        }
+}
+
 internal object WidgetRefreshPolicy {
     const val DEFAULT_INTERVAL_MINUTES = 30
     const val MIN_INTERVAL_MINUTES = 15
