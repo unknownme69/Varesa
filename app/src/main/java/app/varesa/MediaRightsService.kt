@@ -67,7 +67,7 @@ class MediaRightsService(
         }
         val licenceName = (asset.license.name ?: "").lowercase()
         val uses = permittedUsesForLicence(licenceName) ?: return false
-        val displayLicence = asset.license.name.ifBlank { "unspecified" }
+        val displayLicence = asset.license.name?.ifBlank { "unspecified" } ?: "unspecified"
         val evidence = buildString {
             append("Rights reviewed from source metadata. ")
             append("Licence: ${displayLicence}. ")
