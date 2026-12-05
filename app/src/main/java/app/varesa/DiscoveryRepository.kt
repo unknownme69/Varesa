@@ -59,7 +59,7 @@ class DiscoveryRepository private constructor(
             coroutineScope {
                 val supervisor = SupervisorJob()
                 val jobs = providers.values.map { provider ->
-                    async(CoroutineStart.LAZY, supervisor) {
+                    async(context = supervisor, start = CoroutineStart.LAZY) {
                         semaphore.withPermit {
                             fetchProviderOutcome(provider, request)
                         }
