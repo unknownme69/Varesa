@@ -315,7 +315,7 @@ interface CacheStorage {
 class InMemoryCacheStorage : CacheStorage {
     private val store = ConcurrentHashMap<String, String>()
     override fun read(key: String): String? = store[key]
-    override fun write(key: String, value: String) = store[key] = value
+    override fun write(key: String, value: String) { store[key] = value }
     override fun remove(key: String) { store.remove(key) }
 }
 
