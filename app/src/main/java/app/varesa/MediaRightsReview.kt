@@ -93,22 +93,30 @@ class MediaRightsReview(
     /**
      * Check whether an asset permits a use, applying any review decision.
      * Returns false for unreviewed assets and for uses the review does not permit.
+     * The decision is read from the authoritative persistent [storage] on every
+     * check, so a decision recorded or revoked by another instance (for example the
+     * background worker) is visible here, and a local in-memory cache can never hide
+     * a revocation.
      */
     fun permits(asset: MediaAsset, use: MediaUse, nowEpochMillis: Long): Boolean {
+        val decision = storage.read(asset.id) ?: return false
+        decisions[asset.id] = decision
         return reviewAsset(asset).permits(use, nowEpochMillis)
     }
 
-    /** All currently reviewed asset IDs. */
-    fun reviewedAssetIds(): Set<ProviderQualifiedId> = decisions.keys.toSet()
+    /** All currently reviewed asset IDs, read from the authoritative persistent storage. */
+    fun reviewedAssetIds(): Set<ProviderQualifiedId> = storage.readAll().keys.toSet()
 
-    /** Number of assets with an active review decision. */
-    fun reviewCount(): Int = decisions.size
+    /** Number of assets with an active review decision, read from the authoritative persistent storage. */
+    fun reviewCount(): Int = storage.readAll().size
 }
 
 /** Pluggable storage for persisted review decisions. */
 interface MediaRightsStorage {
     /** All persisted decisions. */
     fun readAll(): Map<ProviderQualifiedId, MediaPermissions>
+    /** A single persisted decision, or null when the asset is unreviewed. */
+    fun read(assetId: ProviderQualifiedId): MediaPermissions?
     /** Persist a single decision. */
     fun write(assetId: ProviderQualifiedId, permissions: MediaPermissions)
     /** Remove a persisted decision. */
@@ -119,6 +127,7 @@ interface MediaRightsStorage {
 class InMemoryMediaRightsStorage : MediaRightsStorage {
     private val store = ConcurrentHashMap<ProviderQualifiedId, MediaPermissions>()
     override fun readAll(): Map<ProviderQualifiedId, MediaPermissions> = store.toMap()
+    override fun read(assetId: ProviderQualifiedId): MediaPermissions? = store[assetId]
     override fun write(assetId: ProviderQualifiedId, permissions: MediaPermissions) {
         store[assetId] = permissions
     }
@@ -140,6 +149,10 @@ class SharedPreferencesMediaRightsStorage private constructor(
 
     override fun readAll(): Map<ProviderQualifiedId, MediaPermissions> {
         return prefs.getString(DECISIONS_KEY, null)?.let { decodeDecisions(it) } ?: emptyMap()
+    }
+
+    override fun read(assetId: ProviderQualifiedId): MediaPermissions? {
+        return readAll()[assetId]
     }
 
     override fun write(assetId: ProviderQualifiedId, permissions: MediaPermissions) {
