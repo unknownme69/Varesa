@@ -42,11 +42,16 @@
 
 | # | Blocker | Status | Impact |
 |---|---------|--------|--------|
-| C1 | **CI build failing** | Open | `assembleDebug`, `testDebugUnitTest`, `lintDebug` fail with exit code 1 on commits `d8e2998`, `f639ec4`, `fd9395f` (documentation-only), and `224bc8a` (added `import java.util.HashSet` to WidgetLogic.kt). Four consecutive failures at step 6. GitHub Actions job logs return 403 (auth required); check-run annotations show only generic "Process completed with exit code 1" plus Node.js deprecation warnings — no root cause. Code changes are syntactically reviewed and logically verified but **cannot be CI-validated**. Baseline commit `d3e4689` passed CI (run 47538968034). Per `varesa-next-mission.md` §PART 2, repair attempts stopped after 4 evidence-based failures; blocker reported. Root cause can only be identified with CI log access or a local JDK/Gradle/Android SDK. |
+| C1 | **CI build failing** | Resolved | `assembleDebug`, `testDebugUnitTest`, `lintDebug` now pass on `b2dba93` (GitHub Actions runs 47550266758 push / 47550271969 pull_request, both success). The widget rights-gating fix and persistent shared rights system are CI-validated. |
 | B2 | **Approved Varesa portrait missing** | Open (documented) | No image asset found in repo, git history, or source zip. Per `DISCOVERY_POLICY.md` and `VARESA_SPECIFICATION.md` §8, no substitution permitted. App icon cannot be applied (`AndroidManifest.xml` has no icon resource). Blocks Phase 4 (Appearance). |
 | B3 | **No physical device for Galaxy A37 testing** | Open | `adb devices` empty; no local Android SDK. Real-device validation (widget sizing on Galaxy A37, thermal/battery deferral) is outstanding. |
-| B4 | **No local JDK/Gradle/Android SDK** | Open | Cannot run `assembleDebug`, `testDebugUnitTest`, or `lintDebug` locally. All validation depends on CI, which is blocked (C1). |
+| B4 | **No local JDK/Gradle/Android SDK** | Open | Cannot run `assembleDebug`, `testDebugUnitTest`, or `lintDebug` locally. All validation depends on GitHub Actions (now green). |
 
 ## Next task
 
-Resolve CI blocker C1 to validate the widget rights-gating fix. Once CI is green, the widget will honestly report a shortfall until per-asset rights reviews are registered for Kitsu/Commons assets (currently all default-denied). After that, evaluate Phase 3 (Intelligence: recommendations, trending, character discovery) or Phase 2 widget refinements (consistent tile dimensions, adaptive layouts, pause/resume clarity, manual refresh).
+CI is green. The widget rights-gating fix and persistent shared rights-review system are complete and validated. Remaining work per `VARESA_SPECIFICATION.md` §12:
+
+- **Phase 4: Appearance and personalisation** — system dynamic colours, manual accent-colour selection, light/dark themes, Varesa app icon (blocked by B2 — no approved portrait), layout customisation, animations.
+- **Phase 3: Intelligence** — smart recommendations, trending content, character discovery, duplicate detection (recommendations must remain within anime and Genshin).
+- **Phase 5: Performance** — battery-aware background scheduling, cache management, offline downloads, notifications, backup and restore.
+- **Phase 6: Full testing** — GitHub Actions build, Galaxy A37 testing (blocked by B3), widget testing at multiple sizes, offline behaviour, background restrictions, battery/memory usage, verify every screen and toggle.
