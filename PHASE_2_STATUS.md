@@ -34,6 +34,19 @@
 | 2.7 | Complete | Shared discovery integrated into Discover and Gallery screens via DiscoveryRepository (Kitsu + Wikimedia Commons providers), gated by MediaRightsService for per-asset rights. Widget min size set to 180dp with grid layout for true 2x2 artwork. CI run 47528709705 success. |
 | 2.8 | Complete | Validation: CI run 47528709705 passes assembleDebug, testDebugUnitTest, lintDebug. Unit tests cover rights review, rights-gated service, feed ratios, recommendation baseline, Kitsu/Commons providers, DiscoveryRepository, NormalizedCache, widget logic/pipeline. Provider failures return source-scoped errors without erasing other providers' results. Rights-aware caching enforced via MediaRightsService + NormalizedCache (default-denied until per-asset review). Widget min 180dp grid layout for true 2x2. Real-device Galaxy A37 testing outstanding (no physical device available locally). |
 
+## Additional fixes beyond milestones 2.0–2.8
+
+- **Widget rights-gating:** `WidgetRefreshWorker.doWorkLocked()` now builds widget artwork candidates only from media assets explicitly permitted for both `REMOTE_DISPLAY` and `WIDGET_PERSISTENCE` via `MediaRightsService.assetsPermittedForWidget()`. `WidgetLogic.widgetMediaFromAssets()` builds candidates from still-artwork asset kinds (poster, cover, illustration) only — video thumbnails are never treated as artwork, duplicate media URLs collapse to one image, and each candidate keeps a stable provider-qualified asset identity. When no asset is rights-reviewed, the widget reports an honest shortfall instead of fabricating or duplicating artwork. Added to `MediaRightsService`, `WidgetLogic`, and `WidgetRefreshWorker` with unit tests in `WidgetLogicTest` and `MediaRightsServiceTest`. CI validation pending (see blockers below).
+
+## Current blockers
+
+| # | Blocker | Status | Impact |
+|---|---------|--------|--------|
+| C1 | **CI build failing** | Open | `assembleDebug`, `testDebugUnitTest`, `lintDebug` fail with exit code 1 on commits `d8e2998` and `f639ec4`. GitHub Actions job logs return 403 (auth required), so the root cause cannot be identified locally. Code is syntactically reviewed and logically verified but **cannot be CI-validated**. Baseline commit `d3e4689` passed CI (run 47538968034). |
+| B2 | **Approved Varesa portrait missing** | Open (documented) | No image asset found in repo, git history, or source zip. Per `DISCOVERY_POLICY.md` and `VARESA_SPECIFICATION.md` §8, no substitution permitted. App icon cannot be applied (`AndroidManifest.xml` has no icon resource). Blocks Phase 4 (Appearance). |
+| B3 | **No physical device for Galaxy A37 testing** | Open | `adb devices` empty; no local Android SDK. Real-device validation (widget sizing on Galaxy A37, thermal/battery deferral) is outstanding. |
+| B4 | **No local JDK/Gradle/Android SDK** | Open | Cannot run `assembleDebug`, `testDebugUnitTest`, or `lintDebug` locally. All validation depends on CI, which is blocked (C1). |
+
 ## Next task
 
-**Phase 2.4, rights-verified multiple media assets.** Move assets from default-denied to verified only after per-asset rights review; Gallery/detail surfaces poster/cover/illustration/video assets with attribution and licence. No asset may be displayed or cached until its rights are reviewed and permitted for the intended use.
+Resolve CI blocker C1 to validate the widget rights-gating fix. Once CI is green, the widget will honestly report a shortfall until per-asset rights reviews are registered for Kitsu/Commons assets (currently all default-denied). After that, evaluate Phase 3 (Intelligence: recommendations, trending, character discovery) or Phase 2 widget refinements (consistent tile dimensions, adaptive layouts, pause/resume clarity, manual refresh).
