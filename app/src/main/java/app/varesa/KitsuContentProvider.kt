@@ -65,6 +65,7 @@ class KitsuContentProvider internal constructor(
 
         return try {
             val response = KitsuRepository.requestWithRetry(url, httpClient, waitBeforeRetry = waitBeforeRetry)
+            println("DEBUG_KITSU_FETCH url=$url status=${response.statusCode} bodyLen=${response.body.length}")
             if (response.statusCode !in 200..299) {
                 buildErrorPage(classifyStatus(response.statusCode, response.retryAfterMillis), pageSize)
             } else {
@@ -77,6 +78,7 @@ class KitsuContentProvider internal constructor(
         } catch (error: IOException) {
             buildErrorPage(networkError(), pageSize)
         } catch (error: Exception) {
+            println("DEBUG_KITSU_FETCH_EXCEPTION url=$url error=$error")
             buildErrorPage(parseError(error), pageSize)
         }
     }
@@ -87,6 +89,7 @@ class KitsuContentProvider internal constructor(
         pageSize: Int
     ): ProviderPage {
         val parsed = KitsuRepository.parsePage(response.body)
+        println("DEBUG_KITSU_PARSE items=${parsed.items.size} rawRecordCount=${parsed.rawRecordCount} body=${response.body}")
         val entities = mutableListOf<ContentEntity>()
         val assets = mutableListOf<MediaAsset>()
         for (anime in parsed.items) {
