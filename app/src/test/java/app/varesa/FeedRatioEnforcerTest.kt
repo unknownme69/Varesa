@@ -192,7 +192,7 @@ class FeedRatioEnforcerTest {
         val animeItems = result.items.filter { it.kind == ContentEntityKind.ANIME }
         val aiCount = animeItems.count { !it.isExternalVerified }
         // AI must never exceed 10% of anime content.
-        assertTrue(aiCount.toDouble() / animeItems.size <= 0.10 + 0.001,
-            "AI anime $aiCount of ${animeItems.size} exceeds 10%")
+        assertTrue("AI anime $aiCount of ${animeItems.size} exceeds 10%",
+            aiCount.toDouble() / animeItems.size <= 0.10 + 0.001)
     }
 }

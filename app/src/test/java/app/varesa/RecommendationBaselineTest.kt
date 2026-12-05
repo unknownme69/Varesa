@@ -82,7 +82,7 @@ class RecommendationBaselineTest {
     fun nonAnimeAndNonGenshinAreExcluded() = runBlocking {
         val enforcer = FeedRatioEnforcer(slateSize = 20)
         val baseline = RecommendationBaseline(enforcer)
-        val savedAnime = emptyList()
+        val savedAnime: List<Anime> = emptyList()
 
         // No non-anime/non-genshin kinds exist in our model, but ensure only those kinds appear.
         val candidates = (1..20).map { animeItem(it.toString(), listOf("Action"), true) }
