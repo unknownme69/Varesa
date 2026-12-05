@@ -8,7 +8,7 @@ class VaresaDownloadsTest {
 
     @Test
     fun parseDownloadedIdsHandlesEmptyString() {
-        assertEquals(emptyList(), VaresaDownloads.parseDownloadedIds(""))
+        assertEquals(emptyList<ProviderQualifiedId>(), VaresaDownloads.parseDownloadedIds(""))
     }
 
     @Test
