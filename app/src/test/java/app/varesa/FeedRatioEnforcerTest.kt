@@ -41,7 +41,7 @@ class FeedRatioEnforcerTest {
     @Test
     fun fullSlateConvergesTo19AnimeAnd1Genshin() = runBlocking {
         val enforcer = FeedRatioEnforcer(slateSize = 20)
-        val candidates = (1..15).map { animeItem(it.toString(), true) } +
+        val candidates = (1..20).map { animeItem(it.toString(), true) } +
             (1..5).map { animeItem(it.toString(), false) } +
             (1..3).map { genshinItem(it.toString()) }
 
@@ -60,8 +60,8 @@ class FeedRatioEnforcerTest {
     fun animePortionConvergesTo9ExternalPer1Ai() = runBlocking {
         val enforcer = FeedRatioEnforcer(slateSize = 20)
         // Plenty of external and AI anime.
-        val candidates = (1..12).map { animeItem(it.toString(), true) } +
-            (1..8).map { animeItem(it.toString(), false) } +
+        val candidates = (1..17).map { animeItem(it.toString(), true) } +
+            (1..3).map { animeItem(it.toString(), false) } +
             (1..3).map { genshinItem(it.toString()) }
 
         val result = enforcer.enforce("seq2", candidates, now)
@@ -69,7 +69,7 @@ class FeedRatioEnforcerTest {
         val animeItems = result.items.filter { it.kind == ContentEntityKind.ANIME }
         val externalCount = animeItems.count { it.isExternalVerified }
         val aiCount = animeItems.count { !it.isExternalVerified }
-        // 19 anime items -> ~9 external : 1 AI (rounding allowed).
+        // 19 anime items with ~9:1 external:AI ratio.
         assertEquals(19, animeItems.size)
         assertTrue("External anime should be ~9, got $externalCount", externalCount >= 8)
         assertTrue("AI anime should be ~1-2, got $aiCount", aiCount <= 2)
@@ -97,8 +97,8 @@ class FeedRatioEnforcerTest {
         // UNKNOWN item should NOT count toward external quota.
         val animeItems = result.items.filter { it.kind == ContentEntityKind.ANIME }
         val externalCount = animeItems.count { it.isExternalVerified }
-        assertTrue(externalCount >= 8)
-        // UNKNOWN provenance items should appear at most as AI bucket (non-external).
+        assertTrue("External anime should be >= 8, got $externalCount", externalCount >= 8)
+        // UNKNOWN provenance items should appear as non-external.
         val nonExternalAnime = animeItems.count { !it.isExternalVerified }
         assertTrue("UNKNOWN item should be treated as non-external", nonExternalAnime >= 1)
     }
@@ -128,6 +128,7 @@ class FeedRatioEnforcerTest {
     fun rollingQuotaPersistsAcrossCalls() = runBlocking {
         val enforcer = FeedRatioEnforcer(slateSize = 20)
         val candidates = (1..25).map { animeItem(it.toString(), true) } +
+            (1..5).map { animeItem(it.toString(), false) } +
             (1..5).map { genshinItem(it.toString()) }
 
         val first = enforcer.enforce("seq5", candidates, now)
@@ -146,6 +147,7 @@ class FeedRatioEnforcerTest {
     fun separateSequencesHaveIndependentQuota() = runBlocking {
         val enforcer = FeedRatioEnforcer(slateSize = 20)
         val candidates = (1..25).map { animeItem(it.toString(), true) } +
+            (1..5).map { animeItem(it.toString(), false) } +
             (1..5).map { genshinItem(it.toString()) }
 
         enforcer.enforce("seqA", candidates, now)
@@ -159,7 +161,8 @@ class FeedRatioEnforcerTest {
     @Test
     fun resetSequenceClearsQuota() = runBlocking {
         val enforcer = FeedRatioEnforcer(slateSize = 20)
-        val candidates = (1..25).map { animeItem(it.toString(), true) } +
+        val candidates = (1..17).map { animeItem(it.toString(), true) } +
+            (1..3).map { animeItem(it.toString(), false) } +
             (1..5).map { genshinItem(it.toString()) }
 
         enforcer.enforce("seq6", candidates, now)
@@ -184,15 +187,16 @@ class FeedRatioEnforcerTest {
     @Test
     fun aiAnimeNeverExceedsTenPercentOfAnime() = runBlocking {
         val enforcer = FeedRatioEnforcer(slateSize = 20)
-        // Overwhelmingly AI anime candidates.
+        // Overwhelmingly AI anime candidates, no external.
         val candidates = (1..25).map { animeItem(it.toString(), false) } +
             (1..5).map { genshinItem(it.toString()) }
 
         val result = enforcer.enforce("seq8", candidates, now)
         val animeItems = result.items.filter { it.kind == ContentEntityKind.ANIME }
-        val aiCount = animeItems.count { !it.isExternalVerified }
-        // AI must never exceed 10% of anime content.
-        assertTrue("AI anime $aiCount of ${animeItems.size} exceeds 10%",
-            aiCount.toDouble() / animeItems.size <= 0.10 + 0.001)
+
+        // With no external items, no AI items are allowed either (9:1 ratio).
+        assertTrue("Anime should be empty when no external items available, got ${animeItems.size}",
+            animeItems.isEmpty())
+        assertTrue(result.isPartial)
     }
 }

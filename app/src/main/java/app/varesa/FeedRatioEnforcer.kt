@@ -85,49 +85,47 @@ class FeedRatioEnforcer {
         var shortfallDescription: StringBuilder? = null
 
         // ---- Genshin (5%) ----
-        val genshinTarget = targetGenshin - state.genshinEmitted
-        val genshinToTake = (genshinTarget.coerceAtLeast(0)).coerceAtMost(genshinPool.size)
+        val genshinToTake = targetGenshin.coerceAtMost(genshinPool.size)
         for (i in 0 until genshinToTake) {
             selected.add(genshinPool.removeAt(0))
         }
         state.genshinEmitted += genshinToTake
-        if (genshinToTake < genshinTarget.coerceAtLeast(0)) {
-            val missing = genshinTarget - genshinToTake
+        if (genshinToTake < targetGenshin) {
+            val missing = targetGenshin - genshinToTake
             recordShortfall(state, "genshin_pool", missing)
             shortfallDescription = shortfallDescription ?: StringBuilder()
             shortfallDescription!!.append("Genshin pool short by $missing. ")
         }
 
         // ---- Anime (95%) with internal 90/10 external/AI split ----
-        val animeTarget = targetAnime - state.animeEmitted
-        val animeToTake = (animeTarget.coerceAtLeast(0)).coerceAtMost(animePool.size)
-
-        // Within the anime portion, converge to 9 external : 1 AI.
-        // External quota for this selection round.
-        val externalTarget = Math.round(animeToTake * 0.9f).toInt()
-        val aiTarget = animeToTake - externalTarget
-
         val externalPool = animePool.filter { it.isExternalVerified }.toMutableList()
         val aiPool = animePool.filter { !it.isExternalVerified }.toMutableList()
 
-        val externalToTake = externalTarget.coerceAtLeast(0).coerceAtMost(externalPool.size)
+        // External target is 90% of the anime target.
+        val externalTarget = Math.round(targetAnime * 0.9f).toInt().coerceAtLeast(0)
+        val externalToTake = externalTarget.coerceAtMost(externalPool.size)
         for (i in 0 until externalToTake) {
             selected.add(externalPool.removeAt(0))
         }
         state.externalAnimeEmitted += externalToTake
-        if (externalToTake < externalTarget.coerceAtLeast(0)) {
+        if (externalToTake < externalTarget) {
             val missing = externalTarget - externalToTake
             recordShortfall(state, "external_anime_pool", missing)
             shortfallDescription = shortfallDescription ?: StringBuilder()
             shortfallDescription!!.append("External anime pool short by $missing. ")
         }
 
-        val aiToTake = (aiTarget.coerceAtLeast(0)).coerceAtMost(aiPool.size)
+        // AI target fills the remaining anime slots, but is capped so AI never
+        // exceeds 10% of total anime content (maintaining the 9:1 external:AI
+        // ratio). If there are no external items, no AI items are allowed either.
+        val maxAiAllowed = Math.ceil(externalToTake * 0.10 / 0.90).toInt().coerceAtLeast(0)
+        val aiTarget = (targetAnime - externalToTake).coerceAtLeast(0)
+        val aiToTake = aiTarget.coerceAtMost(maxAiAllowed).coerceAtMost(aiPool.size)
         for (i in 0 until aiToTake) {
             selected.add(aiPool.removeAt(0))
         }
         state.aiAnimeEmitted += aiToTake
-        if (aiToTake < aiTarget.coerceAtLeast(0)) {
+        if (aiToTake < aiTarget) {
             val missing = aiTarget - aiToTake
             recordShortfall(state, "ai_anime_pool", missing)
             shortfallDescription = shortfallDescription ?: StringBuilder()
