@@ -178,28 +178,46 @@ class WikimediaCommonsContentProviderTest {
 
     // ---- cursor validation ---
 
-    @Test(expected = IllegalArgumentException::class)
+    @Test
     fun fetchRejectsForeignCursor() = runBlocking {
         val client = RecordingCommonsClient()
         val repo = provider(client)
         val foreignCursor = ProviderCursor.Offset(ProviderId("kitsu"), 0, 20)
-        repo.fetch(DiscoveryRequest(DiscoveryOperation.SEARCH, cursor = foreignCursor))
+        var threw = false
+        try {
+            repo.fetch(DiscoveryRequest(DiscoveryOperation.SEARCH, cursor = foreignCursor))
+        } catch (e: IllegalArgumentException) {
+            threw = true
+        }
+        assertTrue(threw)
     }
 
-    @Test(expected = IllegalArgumentException::class)
+    @Test
     fun fetchRejectsContinuationTokenCursor() = runBlocking {
         val client = RecordingCommonsClient()
         val repo = provider(client)
         val tokenCursor = ProviderCursor.ContinuationToken(ProviderId("commons"), "abc")
-        repo.fetch(DiscoveryRequest(DiscoveryOperation.SEARCH, cursor = tokenCursor))
+        var threw = false
+        try {
+            repo.fetch(DiscoveryRequest(DiscoveryOperation.SEARCH, cursor = tokenCursor))
+        } catch (e: IllegalArgumentException) {
+            threw = true
+        }
+        assertTrue(threw)
     }
 
-    @Test(expected = IllegalArgumentException::class)
+    @Test
     fun fetchRejectsCursorLimitOverMaximum() = runBlocking {
         val client = RecordingCommonsClient()
         val repo = provider(client)
         val oversizedCursor = ProviderCursor.Offset(ProviderId("commons"), 0, 100)
-        repo.fetch(DiscoveryRequest(DiscoveryOperation.SEARCH, cursor = oversizedCursor))
+        var threw = false
+        try {
+            repo.fetch(DiscoveryRequest(DiscoveryOperation.SEARCH, cursor = oversizedCursor))
+        } catch (e: IllegalArgumentException) {
+            threw = true
+        }
+        assertTrue(threw)
     }
 
     // ---- error classification ---
