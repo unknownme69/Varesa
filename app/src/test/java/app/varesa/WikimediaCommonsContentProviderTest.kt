@@ -340,7 +340,93 @@ class WikimediaCommonsContentProviderTest {
         assertTrue(repo.capabilities.attributionRequirements.contains(AttributionRequirement.LICENSE))
     }
 
+
+    @Test
+    fun capabilitiesIncludeGenshinEntityKinds() = runBlocking {
+        val repo = provider()
+        assertTrue(repo.capabilities.entityKinds.contains(ContentEntityKind.GENSHIN_GAME))
+        assertTrue(repo.capabilities.entityKinds.contains(ContentEntityKind.GENSHIN_CHARACTER))
+    }
+
+    @Test
+    fun fetchGenshinQueryReturnsGenshinGameEntities() = runBlocking {
+        val client = RecordingCommonsClient()
+        client.response = okResponse(genshinBody())
+        val repo = provider(client)
+
+        val page = repo.fetch(DiscoveryRequest(
+            DiscoveryOperation.SEARCH,
+            query = "Genshin Impact"
+        ))
+
+        assertEquals(1, page.entities.size)
+        val entity = page.entities.single()
+        assertEquals(ContentEntityKind.GENSHIN_GAME, entity.kind)
+        assertTrue(entity.id.value.contains("varesa:genshin_game:commons:"))
+        assertEquals(1, page.assets.size)
+    }
+
+    @Test
+    fun fetchHonorsExplicitEntityKindsForGenshinCharacter() = runBlocking {
+        val client = RecordingCommonsClient()
+        client.response = okResponse(genshinBody())
+        val repo = provider(client)
+
+        val page = repo.fetch(DiscoveryRequest(
+            DiscoveryOperation.SEARCH,
+            query = "anime",
+            entityKinds = setOf(ContentEntityKind.GENSHIN_CHARACTER)
+        ))
+
+        assertEquals(1, page.entities.size)
+        assertEquals(ContentEntityKind.GENSHIN_CHARACTER, page.entities.single().kind)
+    }
+
+    @Test
+    fun fetchAnimeQueryDefaultsToAnimeEntities() = runBlocking {
+        val client = RecordingCommonsClient()
+        client.response = okResponse(commonsBody)
+        val repo = provider(client)
+
+        val page = repo.fetch(DiscoveryRequest(
+            DiscoveryOperation.SEARCH,
+            query = "anime"
+        ))
+
+        assertEquals(1, page.entities.size)
+        assertEquals(ContentEntityKind.ANIME, page.entities.single().kind)
+        assertTrue(page.entities.single().id.value.contains("varesa:anime:commons:"))
+    }
     // ---- fixtures ---
+
+    private fun genshinBody(): String = """
+      {
+        "batchcomplete": "",
+        "query": {
+          "pages": {
+            "12345678": {
+              "pageid": 12345678,
+              "ns": 6,
+              "title": "File:Genshin Impact logo.png",
+              "imagerepository": "local",
+              "imageinfo": [
+                {
+                  "url": "https://upload.wikimedia.org/wikipedia/commons/1/12/Genshin_Impact_logo.png",
+                  "descriptionurl": "https://commons.wikimedia.org/wiki/File:Genshin_Impact_logo.png",
+                  "extmetadata": {
+                    "LicenseShortName": {"value": "CC BY-SA 4.0"},
+                    "LicenseUrl": {"value": "https://creativecommons.org/licenses/by-sa/4.0/"},
+                    "Artist": {"value": "HoYoverse"},
+                    "Credit": {"value": "HoYoverse / CC BY-SA 4.0"},
+                    "ImageDescription": {"value": "Genshin Impact official logo."}
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    """.trimIndent()
 
     private fun commonsBodyWithResults(count: Int): String {
         val pages = buildList<String> {

@@ -28,7 +28,7 @@ class WikimediaCommonsContentProvider internal constructor(
     override val identity: ProviderIdentity = ProviderIdentity(ProviderId("commons"), "Wikimedia Commons")
 
     override val capabilities: ProviderCapabilities = ProviderCapabilities(
-        entityKinds = setOf(ContentEntityKind.ANIME),
+        entityKinds = setOf(ContentEntityKind.ANIME, ContentEntityKind.GENSHIN_GAME, ContentEntityKind.GENSHIN_CHARACTER),
         mediaKinds = setOf(MediaKind.POSTER, MediaKind.ILLUSTRATION),
         // Default-denied: no use is permitted until each asset is individually reviewed.
         permittedMediaUses = emptySet(),
@@ -63,6 +63,7 @@ class WikimediaCommonsContentProvider internal constructor(
             .coerceIn(1, COMMONS_PAGE_SIZE)
         val offset = offsetCursor?.offset ?: 0
         val query = request.query.orEmpty().takeIf { it.isNotBlank() } ?: "anime"
+        val entityKind = entityKindForQuery(query, request.entityKinds)
 
         val url = commonsEndpoint(query, offset, pageSize)
 
@@ -71,7 +72,7 @@ class WikimediaCommonsContentProvider internal constructor(
             if (response.statusCode !in 200..299) {
                 buildErrorPage(classifyStatus(response.statusCode, response.retryAfterMillis), pageSize)
             } else {
-                buildSuccessPage(response, offset, pageSize)
+                buildSuccessPage(response, offset, pageSize, entityKind)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -87,9 +88,10 @@ class WikimediaCommonsContentProvider internal constructor(
     private fun buildSuccessPage(
         response: KitsuHttpResponse,
         offset: Int,
-        pageSize: Int
+        pageSize: Int,
+        entityKind: ContentEntityKind
     ): ProviderPage {
-        val parsed = parsePage(response.body)
+        val parsed = parsePage(response.body, entityKind)
         val entities = mutableListOf<ContentEntity>()
         val assets = mutableListOf<MediaAsset>()
         for (item in parsed.items) {
@@ -109,6 +111,20 @@ class WikimediaCommonsContentProvider internal constructor(
             freshness = ProviderFreshness(retrievedAtEpochMillis = System.currentTimeMillis()),
             rateLimit = rateLimitMetadata(response)
         )
+    }
+
+    /** Determines the entity kind for a Commons query. Honors explicit entityKinds in the request,
+     * otherwise infers from the query text. Defaults to ANIME. */
+    private fun entityKindForQuery(query: String, entityKinds: Set<ContentEntityKind>): ContentEntityKind {
+        if (entityKinds.isNotEmpty()) {
+            return entityKinds.first { it != ContentEntityKind.ANIME } ?: ContentEntityKind.ANIME
+        }
+        val lower = query.lowercase()
+        return when {
+            lower.contains("genshin") || lower.contains("hoyoverse") || lower.contains("teyvat") ->
+                ContentEntityKind.GENSHIN_GAME
+            else -> ContentEntityKind.ANIME
+        }
     }
 
     private fun buildErrorPage(error: ProviderError, pageSize: Int): ProviderPage =
@@ -198,7 +214,7 @@ class WikimediaCommonsContentProvider internal constructor(
         val assets: List<MediaAsset>
     )
 
-    private fun parsePage(body: String): ParsedCommonsPage {
+    private fun parsePage(body: String, entityKind: ContentEntityKind): ParsedCommonsPage {
         val root = JSONObject(body)
         val pages = root.optJSONObject("query")?.optJSONObject("pages")
         val items = buildList<CommonsItem>() {
@@ -206,7 +222,7 @@ class WikimediaCommonsContentProvider internal constructor(
                 val keys = pages.keys()
                 while (keys.hasNext()) {
                     val page = pages.getJSONObject(keys.next())
-                    val item = parsePageItem(page)
+                    val item = parsePageItem(page, entityKind)
                     if (item != null) add(item)
                 }
             }
@@ -214,7 +230,7 @@ class WikimediaCommonsContentProvider internal constructor(
         return ParsedCommonsPage(items, items.size)
     }
 
-    private fun parsePageItem(page: JSONObject): CommonsItem? {
+    private fun parsePageItem(page: JSONObject, entityKind: ContentEntityKind): CommonsItem? {
         val title = page.optString("title").takeIf { it.isNotBlank() } ?: return null
         val imageInfo = page.optJSONArray("imageinfo") ?: return null
         if (imageInfo.length() == 0) return null
@@ -234,12 +250,12 @@ class WikimediaCommonsContentProvider internal constructor(
 
         val providerId = identity.id
         val remoteId = title
-        val entityId = ContentEntityId("varesa:anime:commons:${encodePageId(title)}")
+        val entityId = ContentEntityId("varesa:${entityKind.name.lowercase()}:commons:${encodePageId(title)}")
         val externalId = ProviderQualifiedId(providerId, remoteId)
 
         val entity = ContentEntity(
             id = entityId,
-            kind = ContentEntityKind.ANIME,
+            kind = entityKind,
             display = EntityDisplayMetadata(
                 title = artist?.let { "Commons artwork by $it" } ?: title,
                 description = description,
