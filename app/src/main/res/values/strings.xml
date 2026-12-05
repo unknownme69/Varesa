@@ -1,5 +1,9 @@
 <resources>
     <string name="app_name">Varesa</string>
+    <plurals name="fresh_discoveries">
+        <item quantity="one">%d new discovery</item>
+        <item quantity="other">%d new discoveries</item>
+    </plurals>
     <string name="widget_description">Varesa artwork discovery</string>
     <string name="widget_refresh">Refresh widget artwork</string>
     <string name="widget_pause_description">Pause automatic widget updates</string>

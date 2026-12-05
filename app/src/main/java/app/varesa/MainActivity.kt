@@ -168,6 +168,7 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
     var catalogFirstPagePending by remember { mutableStateOf(true) }
     var catalog by remember { mutableStateOf(CatalogState()) }
     var catalogLoadedKey by remember { mutableStateOf<String?>(null) }
+    var lastNotifiedDiscoverCount by remember { mutableIntStateOf(0) }
     var gallery by remember { mutableStateOf(CatalogState()) }
     var galleryOffset by remember { mutableIntStateOf(0) }
     var galleryLoadedSort by remember { mutableStateOf<String?>(null) }
@@ -262,6 +263,10 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                 offline = false
             )
             catalogFirstPagePending = false
+            if (animeItems.isNotEmpty() && animeItems.size != lastNotifiedDiscoverCount) {
+                lastNotifiedDiscoverCount = animeItems.size
+                VaresaNotifications.notifyFreshDiscoveries(context, animeItems.size)
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
