@@ -104,7 +104,7 @@ class WidgetLogicTest {
 
         val media = widgetMediaForAnime(listOf(hunter))
 
-        assertTrue(media.size >= 2, "A selection with multiple eligible images must not collapse to one")
+        assertTrue("A selection with multiple eligible images must not collapse to one", media.size >= 2)
         assertTrue(media.any { it.kind == WidgetMediaKind.ARTWORK && it.imageUrl.contains("poster") })
         assertTrue(media.any { it.kind == WidgetMediaKind.ARTWORK && it.imageUrl.contains("cover") })
         assertTrue(media.any { it.kind == WidgetMediaKind.VIDEO })
@@ -137,7 +137,7 @@ class WidgetLogicTest {
         val media = widgetMediaForAnime(listOf(anime))
 
         val identities = media.map { it.identity }.toSet()
-        assertEquals(media.size, identities.size, "Duplicate artwork must not pretend a collection exists")
+        assertEquals("Duplicate artwork must not pretend a collection exists", media.size, identities.size)
     }
 
     @Test
