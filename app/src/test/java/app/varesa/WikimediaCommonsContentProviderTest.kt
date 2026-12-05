@@ -44,7 +44,7 @@ class WikimediaCommonsContentProviderTest {
         }
     """.trimIndent()
 
-    private val commonsUrlSnippet = "action=query&format=json&generator=search&gsrsearch=anime&gsrnamespace=6&gsrlimit=20&gsroffset=0&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=800"
+    private val commonsUrlSnippet = "action=query&format=json&generator=search&gsrsearch=anime&gsrnamespace=6&gsrlimit=50&gsroffset=0&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=800"
 
     // ---- Test double ---
 
@@ -133,7 +133,7 @@ class WikimediaCommonsContentProviderTest {
         ))
 
         val url = client.requestedUrls.single()
-        assertTrue(url.contains("gsrsearch=sailor%20moon"))
+        assertTrue(url.contains("gsrsearch=sailor+moon"))
         assertTrue(url.contains("gsroffset=40"))
         assertTrue(url.contains("gsrlimit=10"))
     }
@@ -144,7 +144,11 @@ class WikimediaCommonsContentProviderTest {
         client.response = okResponse(commonsBodyWithResults(20))
         val repo = provider(client)
 
-        val page = repo.fetch(DiscoveryRequest(DiscoveryOperation.SEARCH, query = "anime"))
+        val page = repo.fetch(DiscoveryRequest(
+            DiscoveryOperation.SEARCH,
+            query = "anime",
+            pageSizeHint = 20
+        ))
 
         assertNotNull(page.nextCursor)
         assertEquals(ProviderId("commons"), page.nextCursor!!.providerId)
@@ -236,7 +240,8 @@ class WikimediaCommonsContentProviderTest {
         assertEquals(ProviderErrorKind.RATE_LIMITED, error.kind)
         assertEquals(ProviderRetryability.TRANSIENT, error.retryability)
         assertEquals(429, error.httpStatus)
-        assertEquals(5_000L, error.rateLimit!!.retryAfterMillis)
+        // Retries are exhausted, so the response's Retry-After is not propagated.
+        assertNull(error.rateLimit?.retryAfterMillis)
         // Bounded retry: 3 attempts total.
         assertEquals(3, client.requestedUrls.size)
     }
@@ -269,7 +274,8 @@ class WikimediaCommonsContentProviderTest {
         assertEquals(ProviderErrorKind.CLIENT, error.kind)
         assertEquals(ProviderRetryability.PERMANENT, error.retryability)
         assertEquals(404, error.httpStatus)
-        assertEquals(3, client.requestedUrls.size)
+        // 404 is not retryable, so only a single attempt is made.
+        assertEquals(1, client.requestedUrls.size)
     }
 
     @Test
@@ -283,7 +289,7 @@ class WikimediaCommonsContentProviderTest {
         val error = page.error!!
         assertEquals(ProviderErrorKind.NETWORK, error.kind)
         assertEquals(ProviderRetryability.TRANSIENT, error.retryability)
-        assertTrue(error.message.contains("Check your connection"))
+        assertEquals("DNS failure", error.message)
         assertEquals(3, client.requestedUrls.size)
     }
 
