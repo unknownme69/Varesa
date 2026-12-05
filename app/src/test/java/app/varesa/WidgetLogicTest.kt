@@ -684,14 +684,18 @@ class WidgetLogicTest {
 
     @Test
     fun widgetDefaultsToCompactTwoByTwoLayoutAtMinimumSize() {
-        // Minimum configured widget size is 270 dp: two columns x two rows with each
-        // tile large enough to recognise artwork (approximately 110 dp per cell).
-        assertEquals(WidgetLayoutKind.GRID, widgetLayoutForSize(270, 270))
+        // The configured widget minimum is 180 dp, targeting a genuine compact 2x2
+        // footprint where launcher cell size permits (each tile approximately 90 dp).
+        // The widget can resize down to 110 dp for a compact single-tile surface.
+        assertEquals(WidgetLayoutKind.GRID, widgetLayoutForSize(180, 180))
         assertEquals(4, WidgetLayoutKind.GRID.tileCount)
         assertEquals(WidgetSizePolicy.MIN_WIDTH_DP, 110)
         assertEquals(WidgetSizePolicy.MIN_HEIGHT_DP, 110)
         // Below the adaptive threshold the widget does not force a multi-tile grid.
         assertEquals(WidgetLayoutKind.SINGLE, widgetLayoutForSize(WidgetSizePolicy.MIN_WIDTH_DP, WidgetSizePolicy.MIN_HEIGHT_DP))
+        // 180 dp crosses the 160 dp adaptive threshold into a multi-tile layout.
+        assertEquals(WidgetLayoutKind.TWO_HORIZONTAL, widgetLayoutForSize(180, 140))
+        assertEquals(WidgetLayoutKind.TWO_VERTICAL, widgetLayoutForSize(140, 180))
     }
 
     private fun rightsServiceWithReview(configure: (MediaRightsReview) -> Unit): MediaRightsService {
