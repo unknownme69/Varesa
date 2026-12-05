@@ -32,7 +32,8 @@ internal data class WidgetSettings(
     val mode: WidgetFeedMode = WidgetFeedMode.AUTOMATIC,
     val collectionName: String = WidgetStateStore.FAVOURITES_COLLECTION,
     val intervalMinutes: Int = WidgetRefreshPolicy.DEFAULT_INTERVAL_MINUTES,
-    val paused: Boolean = false
+    val paused: Boolean = false,
+    val rotationOffset: Int = 0
 )
 
 internal enum class WidgetLayoutKind(val tileCount: Int) {
@@ -304,4 +305,15 @@ internal fun selectWidgetMedia(
     }
     val seen = HashSet<String>()
     return selected.filter { seen.add(it.identity) }
+}
+
+/**
+ * Rotates [media] by [offset] positions so a different window of eligible images is
+ * shown on each refresh. Rotation is stable: given the same media and offset the
+ * output is identical. Returns the input unchanged when empty.
+ */
+internal fun rotateWidgetMedia(media: List<WidgetMedia>, offset: Int): List<WidgetMedia> {
+    if (media.isEmpty()) return media
+    val effectiveOffset = ((offset % media.size) + media.size) % media.size
+    return if (effectiveOffset == 0) media else media.drop(effectiveOffset) + media.take(effectiveOffset)
 }

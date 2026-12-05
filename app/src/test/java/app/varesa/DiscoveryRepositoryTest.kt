@@ -34,6 +34,58 @@ class DiscoveryRepositoryTest {
     }
 
     @Test
+    fun sameTitleFromDifferentProvidersIsDeduplicatedAndExternalIdsMerged() = runBlocking {
+        val kitsu = RecordingProvider(
+            KITSU_PROVIDER,
+            ProviderPage(
+                entities = listOf(
+                    ContentEntity(
+                        id = ContentEntityId("varesa:anime:kitsu:naruto"),
+                        kind = ContentEntityKind.ANIME,
+                        display = EntityDisplayMetadata(title = "Naruto"),
+                        externalIds = setOf(ProviderQualifiedId(ProviderId("kitsu"), "naruto"))
+                    )
+                ),
+                assets = emptyList(),
+                nextCursor = null,
+                freshness = ProviderFreshness(retrievedAtEpochMillis = System.currentTimeMillis())
+            )
+        )
+        val commons = RecordingProvider(
+            ProviderIdentity(ProviderId("commons"), "commons"),
+            ProviderPage(
+                entities = listOf(
+                    ContentEntity(
+                        id = ContentEntityId("varesa:anime:commons:naruto"),
+                        kind = ContentEntityKind.ANIME,
+                        display = EntityDisplayMetadata(title = "naruto"),
+                        externalIds = setOf(ProviderQualifiedId(ProviderId("commons"), "c-naruto"))
+                    )
+                ),
+                assets = emptyList(),
+                nextCursor = null,
+                freshness = ProviderFreshness(retrievedAtEpochMillis = System.currentTimeMillis())
+            )
+        )
+
+        val repo = DiscoveryRepository(Dispatchers.Unconfined)
+        repo.registerProvider(kitsu)
+        repo.registerProvider(commons)
+
+        val result = repo.fetch(DiscoveryRequest(DiscoveryOperation.DISCOVER))
+
+        // Two providers, same normalized title -> one entity with both external IDs.
+        assertEquals(1, result.entities.size)
+        val merged = result.entities.single()
+        assertEquals("Naruto", merged.display.title)
+        assertEquals(2, merged.externalIds.size)
+        assertTrue(merged.externalIds.contains(ProviderQualifiedId(ProviderId("kitsu"), "naruto")))
+        assertTrue(merged.externalIds.contains(ProviderQualifiedId(ProviderId("commons"), "c-naruto")))
+        assertEquals(2, result.providerPages.size)
+        assertTrue(result.errors.isEmpty())
+    }
+
+    @Test
     fun oneProviderErrorDoesNotEraseAnotherProvidersResults() = runBlocking {
         val failing = RecordingProvider(ProviderIdentity(ProviderId("failing"), "failing"), throwOnFetch = RuntimeException("down"))
         val ok = RecordingProvider(ProviderIdentity(ProviderId("ok"), "ok"), pageOfKitsu("9"))

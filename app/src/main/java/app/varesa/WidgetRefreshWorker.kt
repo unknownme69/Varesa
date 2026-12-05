@@ -179,11 +179,19 @@ internal class WidgetRefreshWorker(
                 val savedItems = savedItemsForWidget(settings, store.savedAnime, store.collections)
                 val saved = widgetMediaForAnime(savedItems)
                 val candidates = selectWidgetMedia(settings.mode, automatic, saved)
+                // Rotate eligible images so a different window is shown on each refresh,
+                // then persist the advanced offset for the next cycle.
+                val rotated = rotateWidgetMedia(candidates, settings.rotationOffset)
+                WidgetStateStore.saveSettings(
+                    applicationContext,
+                    widgetId,
+                    settings.copy(rotationOffset = (settings.rotationOffset + 1).coerceAtLeast(0))
+                )
                 WidgetImageLoadLimiter.semaphore.withPermit {
                     WidgetRenderer.updateWithCandidates(
                         applicationContext,
                         widgetId,
-                        candidates,
+                        rotated,
                         catalogueItemCount = catalogueItemCount,
                         emptyCandidateFailureStage = when {
                             settings.mode == WidgetFeedMode.SAVED -> "saved_collection"

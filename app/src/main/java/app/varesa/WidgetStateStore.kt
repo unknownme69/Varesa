@@ -53,7 +53,8 @@ internal object WidgetStateStore {
                 mode = WidgetFeedMode.from(json.optString("mode")),
                 collectionName = json.optString("collection", FAVOURITES_COLLECTION),
                 intervalMinutes = WidgetRefreshPolicy.intervalOrDefault(json.optInt("interval", 30)),
-                paused = json.optBoolean("paused", false)
+                paused = json.optBoolean("paused", false),
+                rotationOffset = json.optInt("rotationOffset", 0)
             )
         } catch (_: Exception) {
             WidgetSettings()
@@ -73,6 +74,7 @@ internal object WidgetStateStore {
             put("collection", safeSettings.collectionName)
             put("interval", safeSettings.intervalMinutes)
             put("paused", safeSettings.paused)
+            put("rotationOffset", safeSettings.rotationOffset)
         }
         preferences(context).edit().putString(widgetSettingsKey(widgetId), json.toString()).apply()
     }

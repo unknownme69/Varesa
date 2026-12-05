@@ -422,6 +422,83 @@ class WidgetLogicTest {
         assertTrue(trustedWidgetConfigureCaller(null, null, internalLaunch = true))
     }
 
+    @Test
+    fun rotatingEmptyMediaReturnsEmptyList() {
+        assertTrue(rotateWidgetMedia(emptyList(), 0).isEmpty())
+        assertTrue(rotateWidgetMedia(emptyList(), 3).isEmpty())
+    }
+
+    @Test
+    fun rotatingSingleItemMediaReturnsSameList() {
+        val items = listOf(media("a", WidgetMediaKind.ARTWORK))
+        assertEquals(items, rotateWidgetMedia(items, 0))
+        assertEquals(items, rotateWidgetMedia(items, 1))
+        assertEquals(items, rotateWidgetMedia(items, 100))
+    }
+
+    @Test
+    fun rotatingByZeroPreservesOrder() {
+        val items = listOf(
+            media("a", WidgetMediaKind.ARTWORK),
+            media("b", WidgetMediaKind.VIDEO),
+            media("c", WidgetMediaKind.ARTWORK),
+            media("d", WidgetMediaKind.VIDEO)
+        )
+        assertEquals(items, rotateWidgetMedia(items, 0))
+    }
+
+    @Test
+    fun rotatingByOneMovesFirstItemToEnd() {
+        val items = listOf(
+            media("a", WidgetMediaKind.ARTWORK),
+            media("b", WidgetMediaKind.VIDEO),
+            media("c", WidgetMediaKind.ARTWORK)
+        )
+        val rotated = rotateWidgetMedia(items, 1)
+        assertEquals(listOf("b", "c", "a"), rotated.map { it.identity })
+    }
+
+    @Test
+    fun rotatingByFullListSizeReturnsOriginalOrder() {
+        val items = listOf(
+            media("a", WidgetMediaKind.ARTWORK),
+            media("b", WidgetMediaKind.VIDEO),
+            media("c", WidgetMediaKind.ARTWORK)
+        )
+        assertEquals(items, rotateWidgetMedia(items, 3))
+        assertEquals(items, rotateWidgetMedia(items, 6))
+    }
+
+    @Test
+    fun rotatingByOffsetLargerThanListWrapsAround() {
+        val items = listOf(
+            media("a", WidgetMediaKind.ARTWORK),
+            media("b", WidgetMediaKind.VIDEO)
+        )
+        assertEquals(listOf("b", "a"), rotateWidgetMedia(items, 3).map { it.identity })
+    }
+
+    @Test
+    fun negativeOffsetWrapsForward() {
+        val items = listOf(
+            media("a", WidgetMediaKind.ARTWORK),
+            media("b", WidgetMediaKind.VIDEO),
+            media("c", WidgetMediaKind.ARTWORK)
+        )
+        // -1 mod 3 = 2 -> same as rotating by 2
+        assertEquals(listOf("c", "a", "b"), rotateWidgetMedia(items, -1).map { it.identity })
+    }
+
+    @Test
+    fun rotationIsDeterministicForSameInputAndOffset() {
+        val items = listOf(
+            media("a", WidgetMediaKind.ARTWORK),
+            media("b", WidgetMediaKind.VIDEO),
+            media("c", WidgetMediaKind.ARTWORK)
+        )
+        assertEquals(rotateWidgetMedia(items, 2), rotateWidgetMedia(items, 2))
+    }
+
     private fun media(id: String, kind: WidgetMediaKind) = WidgetMedia(
         identity = id,
         animeId = id,

@@ -135,7 +135,7 @@ class DiscoveryRepository(
             outcomes.forEach { put(it.providerId, it.page) }
         }
 
-        val entities = buildList {
+        val entities = deduplicateByTitle(buildList {
             val seen = HashSet<ContentEntityId>()
             outcomes.forEach { outcome ->
                 outcome.page.entities.forEach { entity ->
@@ -144,7 +144,7 @@ class DiscoveryRepository(
                     add(entity)
                 }
             }
-        }
+        })
 
         val assets = buildList {
             val seen = HashSet<ProviderQualifiedId>()
@@ -176,6 +176,35 @@ class DiscoveryRepository(
             errors = errors,
             rateLimits = rateLimits
         )
+    }
+
+    /**
+     * Deduplicates entities that appear to be the same title across providers.
+     *
+     * Entities sharing a normalized display title are grouped by [DuplicateDetector].
+     * The first entity in each group is retained as the primary and every other
+     * provider's original [ProviderQualifiedId] is merged into its
+     * [ContentEntity.externalIds], so a single title from Kitsu and Wikimedia Commons
+     * becomes one entity carrying both providers' IDs. Non-duplicate entities pass
+     * through unchanged. Matching is deterministic for a given input order.
+     */
+    private fun deduplicateByTitle(entities: List<ContentEntity>): List<ContentEntity> {
+        val groups = DuplicateDetector().detectDuplicates(entities)
+        val matchEntityIds = groups.flatMap { it.matches.map { it.entity.id } }.toSet()
+        return buildList {
+            entities.forEach { entity ->
+                // Skip entities that are duplicates; they are merged into their primary.
+                if (entity.id in matchEntityIds) return@forEach
+                val group = groups.firstOrNull { it.primary === entity }
+                if (group != null) {
+                    val mergedExternalIds = entity.externalIds +
+                        group.matches.map { ProviderQualifiedId(it.providerId, it.remoteId) }.toSet()
+                    add(entity.copy(externalIds = mergedExternalIds))
+                } else {
+                    add(entity)
+                }
+            }
+        }
     }
 
     /** Aggregated discovery result. One provider's error never removes another's data. */
