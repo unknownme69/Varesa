@@ -193,7 +193,7 @@ class NormalizedCache private constructor(
 
     // ---- private ----
 
-    private fun <T> lockSynchronized(block: () -> T): T = synchronized(lock, block)
+    private inline fun <T> lockSynchronized(block: () -> T): T = synchronized(lock, block)
 
     private fun entityKey(id: ContentEntityId) = "e:${id.value}"
     private fun assetKey(id: ProviderQualifiedId) = "a:${id.providerId.value}:${id.remoteId}"
@@ -316,7 +316,7 @@ class InMemoryCacheStorage : CacheStorage {
     private val store = ConcurrentHashMap<String, String>()
     override fun read(key: String): String? = store[key]
     override fun write(key: String, value: String) = store[key] = value
-    override fun remove(key: String) = store.remove(key)
+    override fun remove(key: String) { store.remove(key) }
 }
 
 /**
