@@ -36,13 +36,13 @@
 
 ## Additional fixes beyond milestones 2.0–2.8
 
-- **Widget rights-gating:** `WidgetRefreshWorker.doWorkLocked()` now builds widget artwork candidates only from media assets explicitly permitted for both `REMOTE_DISPLAY` and `WIDGET_PERSISTENCE` via `MediaRightsService.assetsPermittedForWidget()`. `WidgetLogic.widgetMediaFromAssets()` builds candidates from still-artwork asset kinds (poster, cover, illustration) only — video thumbnails are never treated as artwork, duplicate media URLs collapse to one image, and each candidate keeps a stable provider-qualified asset identity. When no asset is rights-reviewed, the widget reports an honest shortfall instead of fabricating or duplicating artwork. Added to `MediaRightsService`, `WidgetLogic`, and `WidgetRefreshWorker` with unit tests in `WidgetLogicTest` and `MediaRightsServiceTest`. CI validation pending (see blockers below).
+- **Widget rights-gating:** `WidgetRefreshWorker.doWorkLocked()` now builds widget artwork candidates only from media assets explicitly permitted for both `REMOTE_DISPLAY` and `WIDGET_PERSISTENCE` via `MediaRightsService.assetsPermittedForWidget()`. `WidgetLogic.widgetMediaFromAssets()` builds candidates from still-artwork asset kinds (poster, cover, illustration) only — video thumbnails are never treated as artwork, duplicate media URLs collapse to one image, and each candidate keeps a stable provider-qualified asset identity. When no asset is rights-reviewed, the widget reports an honest shortfall instead of fabricating or duplicating artwork. Added to `MediaRightsService`, `WidgetLogic`, and `WidgetRefreshWorker` with unit tests in `WidgetLogicTest` and `MediaRightsServiceTest`. CI-validated (runs 47550266758 / 47550271969 success).
 
 ## Current blockers
 
 | # | Blocker | Status | Impact |
 |---|---------|--------|--------|
-| C1 | **CI build failing** | Resolved | `assembleDebug`, `testDebugUnitTest`, `lintDebug` now pass on `b2dba93` (GitHub Actions runs 47550266758 push / 47550271969 pull_request, both success). The widget rights-gating fix and persistent shared rights system are CI-validated. |
+| C1 | **CI build failing** | Resolved | `assembleDebug`, `testDebugUnitTest`, `lintDebug` now pass on `eb11e7d` (GitHub Actions runs 47551328176 push / 47551332272 pull_request, both success). The widget rights-gating fix, persistent shared rights system, and trending discovery test are CI-validated. |
 | B2 | **Approved Varesa portrait missing** | Open (documented) | No image asset found in repo, git history, or source zip. Per `DISCOVERY_POLICY.md` and `VARESA_SPECIFICATION.md` §8, no substitution permitted. App icon cannot be applied (`AndroidManifest.xml` has no icon resource). Blocks Phase 4 (Appearance). |
 | B3 | **No physical device for Galaxy A37 testing** | Open | `adb devices` empty; no local Android SDK. Real-device validation (widget sizing on Galaxy A37, thermal/battery deferral) is outstanding. |
 | B4 | **No local JDK/Gradle/Android SDK** | Open | Cannot run `assembleDebug`, `testDebugUnitTest`, or `lintDebug` locally. All validation depends on GitHub Actions (now green). |
@@ -52,6 +52,6 @@
 CI is green. The widget rights-gating fix and persistent shared rights-review system are complete and validated. Remaining work per `VARESA_SPECIFICATION.md` §12:
 
 - **Phase 4: Appearance and personalisation** — system dynamic colours, manual accent-colour selection, light/dark themes, Varesa app icon (blocked by B2 — no approved portrait), layout customisation, animations.
-- **Phase 3: Intelligence** — smart recommendations, trending content, character discovery, duplicate detection (recommendations must remain within anime and Genshin).
+- **Phase 3: Intelligence** — smart recommendations (`RecommendationBaseline`), duplicate detection (`DuplicateDetector`), feed ratios (`FeedRatioEnforcer`) all implemented and tested. Trending content verified via DiscoveryRepository sort filter pass-through (new test in `DiscoveryRepositoryTest`). Remaining: character discovery UI (Commons provider supports `GENSHIN_CHARACTER` but no character screen yet).
 - **Phase 5: Performance** — battery-aware background scheduling, cache management, offline downloads, notifications, backup and restore.
 - **Phase 6: Full testing** — GitHub Actions build, Galaxy A37 testing (blocked by B3), widget testing at multiple sizes, offline behaviour, background restrictions, battery/memory usage, verify every screen and toggle.
