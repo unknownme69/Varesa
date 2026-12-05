@@ -1,13 +1,37 @@
 package app.varesa
 
 import android.content.Context
+import android.content.res.Configuration
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** Device-local preferences, catalogue snapshots, favourites and named collections. */
-class VaresaStore(context: Context) {
+class VaresaStore(private val context: Context) {
     private val preferences = context.applicationContext
         .getSharedPreferences("varesa_preferences", Context.MODE_PRIVATE)
+
+    /** Appearance mode: "light", "dark", or "system" (follow system night mode). */
+    var appearanceMode: String
+        get() = preferences.getString("appearance_mode", "dark") ?: "dark"
+        set(value) {
+            require(value in listOf("light", "dark", "system")) { "Appearance mode must be light, dark, or system." }
+            preferences.edit().putString("appearance_mode", value).apply()
+        }
+
+    /** Whether the UI should currently be dark, resolving "system" against the device night mode. */
+    fun isDarkMode(): Boolean = when (appearanceMode) {
+        "system" ->
+            (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        else -> appearanceMode == "dark"
+    }
+
+    /** Manual accent colour as a `#RRGGBB` string, or null to use the default/dynamic colour. */
+    var accentColor: String?
+        get() = preferences.getString("accent_color", null)
+        set(value) {
+            value?.let { require(ColorIsHex(it)) { "Accent colour must be a #RRGGBB hex string." } }
+            preferences.edit().putString("accent_color", value)?.apply()
+        }
 
     var darkMode: Boolean
         get() = preferences.getBoolean("dark", true)
@@ -148,10 +172,62 @@ class VaresaStore(context: Context) {
     private fun cacheKey(query: String, sort: String): String =
         "catalog_${sort}_${query.trim().lowercase().hashCode().toString(16)}"
 
+    /** Videos the user has explicitly saved to favourites. */
+    val savedVideos: List<Video>
+        get() = VideoJsonCodec.decode(preferences.getString(KEY_SAVED_VIDEOS, null) ?: "[]")
+
+    /** Toggle a video in the saved favourites. */
+    fun toggleSavedVideo(video: Video): List<Video> {
+        val updated = savedVideos.toMutableList()
+        val index = updated.indexOfFirst { it.id == video.id }
+        if (index >= 0) updated.removeAt(index) else updated.add(0, video)
+        preferences.edit().putString(KEY_SAVED_VIDEOS, VideoJsonCodec.encode(updated)).apply()
+        return updated
+    }
+
+    /** Videos in the user's playback queue, oldest first. */
+    val videoQueue: List<Video>
+        get() = VideoJsonCodec.decode(preferences.getString(KEY_VIDEO_QUEUE, null) ?: "[]")
+
+    /** Add a video to the queue when it is not already queued. */
+    fun addToQueue(video: Video): List<Video> {
+        val updated = videoQueue.toMutableList()
+        if (updated.none { it.id == video.id }) updated.add(video)
+        preferences.edit().putString(KEY_VIDEO_QUEUE, VideoJsonCodec.encode(updated)).apply()
+        return updated
+    }
+
+    /** Remove a video from the queue. */
+    fun removeFromQueue(videoId: String): List<Video> {
+        val updated = videoQueue.filterNot { it.id == videoId }
+        preferences.edit().putString(KEY_VIDEO_QUEUE, VideoJsonCodec.encode(updated)).apply()
+        return updated
+    }
+
+    /** Video ids the user has marked watched. */
+    val watchedVideos: Set<String>
+        get() = preferences.getStringSet(KEY_WATCHED_VIDEOS, emptySet())?.toSet() ?: emptySet()
+
+    /** Toggle a video's watched status. */
+    fun toggleWatched(videoId: String): Set<String> {
+        val updated = watchedVideos.toMutableSet()
+        if (updated.contains(videoId)) updated.remove(videoId) else updated.add(videoId)
+        preferences.edit().putStringSet(KEY_WATCHED_VIDEOS, updated).apply()
+        return updated
+    }
+
     private companion object {
         const val KEY_SAVED = "saved_anime"
         const val KEY_COLLECTIONS = "anime_collections"
         const val KEY_CACHE_INDEX = "catalog_cache_index"
         const val MAX_CACHED_CATALOGUES = 6
+
+        const val KEY_SAVED_VIDEOS = "saved_videos"
+        const val KEY_VIDEO_QUEUE = "video_queue"
+        const val KEY_WATCHED_VIDEOS = "watched_videos"
     }
 }
+
+/** True when [value] is a #RRGGBB (or #AARRGGBB) hex color string. */
+private fun ColorIsHex(value: String): Boolean =
+    value.startsWith("#") && value.length in setOf(7, 9) && value.substring(1).all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }

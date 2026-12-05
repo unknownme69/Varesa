@@ -32,6 +32,26 @@
         </LinearLayout>
       </LinearLayout>
     </FrameLayout>
+    <TextView
+        android:id="@+id/widget_empty_state"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:gravity="center"
+        android:visibility="gone"
+        android:text="@string/widget_empty_state"
+        android:textColor="#FF9AA0A6"
+        android:textSize="14sp" />
+    <TextView
+        android:id="@+id/widget_empty_state_subtitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:gravity="center"
+        android:visibility="gone"
+        android:text="@string/widget_empty_state_subtitle"
+        android:textColor="#FF9AA0A6"
+        android:textSize="12sp" />
     <include
         layout="@layout/varesa_widget_controls"
         android:layout_width="match_parent"

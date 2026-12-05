@@ -95,7 +95,7 @@ object KitsuRepository {
         }
     }
 
-    private suspend fun requestWithRetry(
+    internal suspend fun requestWithRetry(
         endpoint: String,
         client: KitsuHttpClient,
         waitBeforeRetry: suspend (Long) -> Unit
@@ -127,7 +127,7 @@ object KitsuRepository {
 
     private fun backoffMillis(attempt: Int): Long = minOf(500L * (1L shl (attempt - 1)), MAX_RETRY_DELAY_MS)
 
-    private suspend fun requestSingleFlight(url: String, client: KitsuHttpClient): KitsuHttpResponse {
+    internal suspend fun requestSingleFlight(url: String, client: KitsuHttpClient): KitsuHttpResponse {
         while (true) {
             val pending = CompletableDeferred<KitsuHttpResponse>()
             val existing = inFlightRequests.putIfAbsent(url, pending)
@@ -157,9 +157,9 @@ object KitsuRepository {
         }
     }
 
-    internal fun endpoint(query: String, sort: String, offset: Int = 0): String {
+    internal fun endpoint(query: String, sort: String, offset: Int = 0, limit: Int = PAGE_SIZE): String {
         val params = mutableListOf(
-            "page%5Blimit%5D=$PAGE_SIZE",
+            "page%5Blimit%5D=$limit",
             "page%5Boffset%5D=$offset",
             "include=genres",
             "sort=${if (sort == "recent") "-startDate" else "popularityRank"}"
@@ -254,7 +254,7 @@ object KitsuRepository {
     private val KitsuHttpResponse.isRetryable: Boolean
         get() = statusCode == 429 || statusCode in 500..599
 
-    private object UrlConnectionKitsuClient : KitsuHttpClient {
+    internal object UrlConnectionKitsuClient : KitsuHttpClient {
         override suspend fun get(url: String): KitsuHttpResponse = withContext(Dispatchers.IO) {
             runInterruptible {
                 val connection = URL(url).openConnection() as HttpURLConnection
