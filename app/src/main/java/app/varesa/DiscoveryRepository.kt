@@ -20,20 +20,15 @@ import java.util.concurrent.Semaphore
  * Concurrency is bounded per repository instance. Identical in-flight requests for
  * the same provider share a single network call (request deduplication).
  */
-class DiscoveryRepository private constructor(
-    private val dispatcher: CoroutineDispatcher,
-    private val maxConcurrentRequests: Int,
+class DiscoveryRepository(
+    private val dispatcher: CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO,
+    private val maxConcurrentRequests: Int = 4,
 ) {
 
     private val providers = ConcurrentHashMap<ProviderId, ContentProvider>()
     private val inFlight =
         ConcurrentHashMap<String, CompletableDeferred<ProviderOutcome>>()
     private val semaphore = Semaphore(maxConcurrentRequests)
-
-    constructor(
-        dispatcher: CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO,
-        maxConcurrentRequests: Int = 4,
-    ) : this(dispatcher, maxConcurrentRequests)
 
     /** Registers a provider. Duplicate provider IDs replace the previous registration. */
     fun registerProvider(provider: ContentProvider) {
