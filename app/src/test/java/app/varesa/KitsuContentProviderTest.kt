@@ -113,7 +113,7 @@ class KitsuContentProviderTest {
     @Test
     fun malformedRecordsStillConsumeProviderSlotsForCursor() = runBlocking {
         // 20 raw records, one malformed ({} -> skipped), 19 parsed. Cursor advances by raw count.
-        val firstBody = """{"data":[${(1..20).joinToString(",") { id -> if (id == 7) "{}" else record(id) }}}}"""
+        val firstBody = """{"data":[${(1..20).joinToString(",") { id -> if (id == 7) "{}" else record(id.toString()) }}}}"""
         val client = SequenceClient(KitsuHttpResponse(200, firstBody))
         val provider = KitsuContentProvider(client)
 
