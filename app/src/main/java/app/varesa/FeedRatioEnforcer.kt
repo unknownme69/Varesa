@@ -73,14 +73,15 @@ class FeedRatioEnforcer {
     ): EnforcedFeed {
         val state = quotaState.getOrPut(sequenceKey) { FeedQuotaState() }
         val selected = mutableListOf<FeedItem>()
-        val remainingCandidates = candidates.toMutableList()
+
+        // Separate pools.
+        val animePool = candidates.filter { it.kind == ContentEntityKind.ANIME }.toMutableList()
+        val genshinPool = candidates.filter {
+            it.kind == ContentEntityKind.GENSHIN_GAME || it.kind == ContentEntityKind.GENSHIN_CHARACTER
+        }.toMutableList()
 
         val targetAnime = Math.round(slateSize * 0.95f).toInt().coerceIn(1, slateSize - 1)
         val targetGenshin = slateSize - targetAnime
-
-        // Separate pools.
-        val animePool = remainingCandidates.filter { it.kind == ContentEntityKind.ANIME }.toMutableList()
-        val genshinPool = remainingCandidates.filter { it.kind != ContentEntityKind.ANIME }.toMutableList()
 
         var shortfallDescription: StringBuilder? = null
 
@@ -97,11 +98,12 @@ class FeedRatioEnforcer {
             shortfallDescription!!.append("Genshin pool short by $missing. ")
         }
 
-        // ---- Anime (95%) with internal 90/10 external/AI split ----
+        // ---- Anime (95%) ----
+        // Split anime pool into external (verified) and AI/unknown (not external verified).
         val externalPool = animePool.filter { it.isExternalVerified }.toMutableList()
         val aiPool = animePool.filter { !it.isExternalVerified }.toMutableList()
 
-        // External target is 90% of the anime target.
+        // External target: 90% of anime target.
         val externalTarget = Math.round(targetAnime * 0.9f).toInt().coerceAtLeast(0)
         val externalToTake = externalTarget.coerceAtMost(externalPool.size)
         for (i in 0 until externalToTake) {
@@ -115,9 +117,9 @@ class FeedRatioEnforcer {
             shortfallDescription!!.append("External anime pool short by $missing. ")
         }
 
-        // AI target fills the remaining anime slots, but is capped so AI never
-        // exceeds 10% of total anime content (maintaining the 9:1 external:AI
-        // ratio). If there are no external items, no AI items are allowed either.
+        // AI target: fills remaining anime slots but is capped so AI never exceeds
+        // 10% of total anime content (maintaining 9:1 external:AI ratio).
+        // If there are no external items, no AI items are allowed either.
         val maxAiAllowed = Math.ceil(externalToTake * 0.10 / 0.90).toInt().coerceAtLeast(0)
         val aiTarget = (targetAnime - externalToTake).coerceAtLeast(0)
         val aiToTake = aiTarget.coerceAtMost(maxAiAllowed).coerceAtMost(aiPool.size)
@@ -132,7 +134,7 @@ class FeedRatioEnforcer {
             shortfallDescription!!.append("AI anime pool short by $missing. ")
         }
 
-        // Fill any remaining anime slots with additional external candidates if available
+        // Fill remaining anime slots with extra external candidates if available
         // (when AI pool is insufficient but external pool has more items).
         val remainingAnimeSlots = (targetAnime - externalToTake - aiToTake).coerceAtLeast(0)
         val extraExternalToTake = remainingAnimeSlots.coerceAtMost(externalPool.size)

@@ -99,6 +99,7 @@ class RecommendationBaselineTest {
         val enforcer = FeedRatioEnforcer(slateSize = 20)
         val baseline = RecommendationBaseline(enforcer)
         val candidates = (1..25).map { animeItem(it.toString(), listOf("Action"), true) } +
+            (1..5).map { animeItem(it.toString(), listOf("Action"), false) } +
             (1..5).map { genshinItem(it.toString()) }
 
         val result = baseline.recommend(emptyList(), candidates, "seq4", now)
@@ -116,6 +117,7 @@ class RecommendationBaselineTest {
                 imageUrl = "", coverUrl = "", canonicalUrl = "")
         )
         val candidates = (1..25).map { animeItem(it.toString(), listOf("Action"), true) } +
+            (1..5).map { animeItem(it.toString(), listOf("Action"), false) } +
             (1..5).map { genshinItem(it.toString()) }
 
         val result = baseline.recommend(savedAnime, candidates, "seq5", now)
