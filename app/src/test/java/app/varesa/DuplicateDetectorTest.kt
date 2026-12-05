@@ -231,7 +231,7 @@ class DuplicateDetectorTest {
         val groups = DuplicateDetector().detectPotentialDuplicates(listOf(naruto, shippuden))
 
         assertEquals(1, groups.size)
-        groups.matches.forEach { match ->
+        groups.first().matches.forEach { match ->
             assertTrue("Confidence must be below 1.0 for fuzzy candidates, got ${match.confidence}",
                 match.confidence < 1.0f)
             assertTrue("Confidence must be above zero, got ${match.confidence}",
