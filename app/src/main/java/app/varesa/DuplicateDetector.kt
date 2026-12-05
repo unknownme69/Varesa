@@ -1,5 +1,12 @@
 package app.varesa
 
+/** Minimum Dice coefficient for a pair to be reported as a potential duplicate. */
+private const val POTENTIAL_MATCH_THRESHOLD = 0.3f
+
+/** Tokenizes a normalized title into a set of non-blank tokens for Dice scoring. */
+private fun tokenizeTitle(title: String): Set<String> =
+    title.split(" ").filter { it.isNotBlank() }.toSet()
+
 /**
  * Cross-provider duplicate detection for discovery entities.
  *
@@ -46,9 +53,6 @@ data class DuplicateGroup(
 )
 
 class DuplicateDetector {
-
-    /** Minimum Dice coefficient for a pair to be reported as a potential duplicate. */
-    private const val POTENTIAL_MATCH_THRESHOLD = 0.3f
 
     /**
      * Detects confirmed duplicate entities across providers.
@@ -134,11 +138,8 @@ class DuplicateDetector {
         val normalizedTitle: String,
         val providerId: ProviderId,
         val remoteId: String,
-        val tokens: Set<String> = tokenize(normalizedTitle)
+        val tokens: Set<String> = tokenizeTitle(normalizedTitle)
     )
-
-    private fun tokenize(title: String): Set<String> =
-        title.split(" ").filter { it.isNotBlank() }.toSet()
 
     /** Dice token coefficient: 2 * intersection / (tokenCountA + tokenCountB). */
     private fun diceCoefficient(tokensA: Set<String>, tokensB: Set<String>): Float {
