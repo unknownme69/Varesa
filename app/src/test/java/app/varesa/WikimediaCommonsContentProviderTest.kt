@@ -81,7 +81,7 @@ class WikimediaCommonsContentProviderTest {
         assertEquals(1, page.entities.size)
         assertEquals(1, page.assets.size) // poster only; thumb matches mediaUrl in this fixture? no—thumb differs
         val entity = page.entities.single()
-        assertEquals(ContentEntityId("varesa:anime:commons:File:Anime_Girl.svg"), entity.id)
+        assertEquals(ContentEntityId("varesa:anime:commons:File_Anime_Girl.svg"), entity.id)
         assertEquals(ContentEntityKind.ANIME, entity.kind)
         assertEquals("Commons artwork by Example Artist", entity.display.title)
         assertEquals("An anime girl illustration.", entity.display.description)
@@ -89,7 +89,7 @@ class WikimediaCommonsContentProviderTest {
         assertEquals("https://commons.wikimedia.org/wiki/File:Anime_Girl.svg", entity.canonicalUrl?.value)
 
         val asset = page.assets.single()
-        assertEquals(ProviderQualifiedId(ProviderId("commons"), "${PAGE_TITLE}:poster"), asset.id)
+        assertEquals(ProviderQualifiedId(ProviderId("commons"), "File_Anime_Girl.svg:poster"), asset.id)
         assertEquals(MediaKind.POSTER, asset.kind)
         assertEquals("https://upload.wikimedia.org/wikipedia/commons/c/c2/Anime_Girl.svg", asset.mediaUrl.value)
         assertEquals("Example Artist", asset.attribution.creator)
