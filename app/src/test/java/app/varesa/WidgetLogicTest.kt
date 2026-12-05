@@ -649,8 +649,9 @@ class WidgetLogicTest {
         val service = rightsServiceWithReview { review ->
             val uses = setOf(MediaUse.REMOTE_DISPLAY, MediaUse.WIDGET_PERSISTENCE)
             review.review(ProviderQualifiedId(ProviderId("commons"), "hunter:poster"), MediaPermissions(RightsReviewStatus.VERIFIED, uses))
-            review.review(ProviderQualifiedId(ProviderId("commons"), "hunter:illustration-1"), MediaPermissions(RightsReviewStatus.VERIFIED, uses))
-            review.review(ProviderQualifiedId(ProviderId("commons"), "hunter:illustration-2"), MediaPermissions(RightsReviewStatus.VERIFIED, uses))
+            // Both illustrations share the asset identity "hunter:illustration"; one
+            // review covers both distinct renderings of the same work.
+            review.review(ProviderQualifiedId(ProviderId("commons"), "hunter:illustration"), MediaPermissions(RightsReviewStatus.VERIFIED, uses))
         }
         val assets = listOf(
             reviewedAsset("hunter", MediaKind.POSTER, "https://commons.example/hunter-poster.jpg", "commons"),
