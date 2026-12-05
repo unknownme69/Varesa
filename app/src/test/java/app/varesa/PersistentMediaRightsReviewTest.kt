@@ -1,6 +1,5 @@
 package app.varesa
 
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -162,7 +161,7 @@ class PersistentMediaRightsReviewTest {
     }
 
     @Test
-    fun reviewFromSourceMetadataGrantsApplicableUsesAndStoresEvidence() = runBlocking {
+    fun reviewFromSourceMetadataGrantsApplicableUsesAndStoresEvidence() {
         val review = MediaRightsReview()
         val service = MediaRightsService(review, NormalizedCache(InMemoryCacheStorage()))
         val asset = posterAsset().copy(
@@ -191,7 +190,7 @@ class PersistentMediaRightsReviewTest {
     }
 
     @Test
-    fun reviewFromSourceMetadataDeniesMissingLicenceAttributionOrSource() = runBlocking {
+    fun reviewFromSourceMetadataDeniesMissingLicenceAttributionOrSource() {
         val review = MediaRightsReview()
         val service = MediaRightsService(review, NormalizedCache(InMemoryCacheStorage()))
 
@@ -224,7 +223,7 @@ class PersistentMediaRightsReviewTest {
     }
 
     @Test
-    fun restrictiveLicencesAreNotGrantedPersistence() = runBlocking {
+    fun restrictiveLicencesAreNotGrantedPersistence() {
         val review = MediaRightsReview()
         val service = MediaRightsService(review, NormalizedCache(InMemoryCacheStorage()))
         val base = posterAsset().copy(
