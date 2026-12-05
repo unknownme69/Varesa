@@ -94,10 +94,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private val VaresaViolet = Color(0xFFB58AFF)
-private val Night = Color(0xFF101016)
-private val NightPanel = Color(0xFF1D1B28)
-private val Day = Color(0xFFF5F1FA)
-private val DayPanel = Color.White
 
 private enum class AppTab(val title: String, val symbol: String) {
     Discover("Discover", "⌕"),
@@ -148,13 +144,17 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
     }
     var selectedTab by rememberSaveable { mutableStateOf(if (widgetNavigationRequest > 0) AppTab.Saved.name else AppTab.Discover.name) }
     var appearanceMode by rememberSaveable { mutableStateOf(store.appearanceMode) }
+    var accentColor by rememberSaveable { mutableStateOf(store.accentColor) }
     var catalogSort by remember { mutableStateOf(store.catalogSort) }
     var compactCards by remember { mutableStateOf(store.compactCards) }
 
-    // Persist appearance-mode changes to the shared store so the widget settings and
-    // process restarts see the same theme.
+    // Persist appearance changes to the shared store so the widget settings and
+    // process restarts see the same theme. State changes recompose immediately.
     LaunchedEffect(appearanceMode) {
         store.appearanceMode = appearanceMode
+    }
+    LaunchedEffect(accentColor) {
+        store.accentColor = accentColor
     }
     var search by rememberSaveable { mutableStateOf("") }
     var videoSearch by rememberSaveable { mutableStateOf("") }
@@ -411,10 +411,7 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
 
     val selected = AppTab.values().firstOrNull { it.name == selectedTab } ?: AppTab.Discover
     val isDark = VaresaTheme.isDarkMode(context, appearanceMode)
-    val background = if (isDark) Night else Day
-    val panel = if (isDark) NightPanel else DayPanel
-    val text = if (isDark) Color.White else Color(0xFF24202D)
-    val muted = if (isDark) Color(0xFFAAA5B8) else Color(0xFF777080)
+    val scheme = MaterialTheme.colorScheme
 
     SideEffect {
         val activity = context as? ComponentActivity
@@ -427,14 +424,14 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
     }
 
     MaterialTheme(
-        colorScheme = VaresaTheme.colorScheme(context, appearanceMode, store.accentColor)
+        colorScheme = VaresaTheme.colorScheme(context, appearanceMode, accentColor)
     ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            containerColor = background,
+            containerColor = scheme.background,
             contentWindowInsets = WindowInsets.safeDrawing,
             bottomBar = {
-                NavigationBar(containerColor = panel) {
+                NavigationBar(containerColor = scheme.surface) {
                     AppTab.values().forEach { tab ->
                         NavigationBarItem(
                             selected = selected == tab,
@@ -489,9 +486,6 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                     onOpen = { viewingAnime = it; viewingImageOnly = false },
                     onAddToCollection = { collectionDialogAnime = it },
                     compactCards = compactCards,
-                    panel = panel,
-                    text = text,
-                    muted = muted,
                     modifier = Modifier.fillMaxSize().padding(padding)
                 )
                 AppTab.Gallery -> GalleryPage(
@@ -509,9 +503,7 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                     },
                     onOpen = { viewingAnime = it; viewingImageOnly = false },
                     rightsService = rightsService,
-                    modifier = Modifier.fillMaxSize().padding(padding),
-                    text = text,
-                    muted = muted
+                    modifier = Modifier.fillMaxSize().padding(padding)
                 )
                 AppTab.Videos -> VideosPage(
                     query = videoSearch,
@@ -529,10 +521,7 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                     watchedVideos = watchedVideos,
                     onToggleWatched = { watchedVideos = store.toggleWatched(it) },
                     anime = catalog.items,
-                    modifier = Modifier.fillMaxSize().padding(padding),
-                    text = text,
-                    muted = muted,
-                    panel = panel
+                    modifier = Modifier.fillMaxSize().padding(padding)
                 )
                 AppTab.Saved -> SavedPage(
                     saved = savedAnime,
@@ -552,10 +541,7 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                         collections = store.removeFromCollection(name, anime.id)
                         WidgetUpdater.update(context, savedAnime)
                     },
-                    modifier = Modifier.fillMaxSize().padding(padding),
-                    text = text,
-                    muted = muted,
-                    panel = panel
+                    modifier = Modifier.fillMaxSize().padding(padding)
                 )
                 AppTab.Characters -> CharactersPage(
                     search = characterSearch,
@@ -567,9 +553,7 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                     onLoadMore = { characterOffset = it },
                     onOpenCharacter = { viewingCharacter = it },
                     rightsService = rightsService,
-                    modifier = Modifier.fillMaxSize().padding(padding),
-                    text = text,
-                    muted = muted
+                    modifier = Modifier.fillMaxSize().padding(padding)
                 )
                 AppTab.Settings -> SettingsPage(
                     appearanceMode = appearanceMode,
@@ -596,10 +580,7 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                         galleryRefresh++
                     },
                     onCompactCards = { compactCards = it; store.compactCards = it },
-                    modifier = Modifier.fillMaxSize().padding(padding),
-                    panel = panel,
-                    text = text,
-                    muted = muted
+                    modifier = Modifier.fillMaxSize().padding(padding)
                 )
             }
             }
@@ -644,9 +625,7 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
             CharacterDetailDialog(
                 character = character,
                 onDismiss = { viewingCharacter = null },
-                rightsService = rightsService,
-                text = text,
-                muted = muted
+                rightsService = rightsService
             )
         }
 
@@ -660,9 +639,7 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                 onAddToQueue = { videoQueue = store.addToQueue(it) },
                 onRemoveFromQueue = { videoQueue = store.removeFromQueue(it) },
                 watchedVideos = watchedVideos,
-                onToggleWatched = { watchedVideos = store.toggleWatched(it) },
-                text = text,
-                muted = muted
+                onToggleWatched = { watchedVideos = store.toggleWatched(it) }
             )
         }
 
@@ -697,10 +674,11 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
 }
 
 @Composable
-private fun PageTitle(title: String, subtitle: String, text: Color, muted: Color) {
+private fun PageTitle(title: String, subtitle: String) {
+    val scheme = MaterialTheme.colorScheme
     Column(Modifier.padding(bottom = 18.dp)) {
-        Text(title, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = text)
-        Text(subtitle, fontSize = 13.sp, color = muted)
+        Text(title, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = scheme.onSurface)
+        Text(subtitle, fontSize = 13.sp, color = scheme.onSurfaceVariant)
     }
 }
 
@@ -722,11 +700,9 @@ private fun DiscoverPage(
     onAddToCollection: (Anime) -> Unit,
     onLoadMore: (Int) -> Unit,
     compactCards: Boolean,
-    panel: Color,
-    text: Color,
-    muted: Color,
     modifier: Modifier = Modifier
 ) {
+    val scheme = MaterialTheme.colorScheme
     val activeGenre = effectiveGenreFilter(selectedGenre, genres)
     val filtered = filterAnimeByGenre(state.items, activeGenre)
     val recommendations = filtered
@@ -739,7 +715,7 @@ private fun DiscoverPage(
         contentPadding = PaddingValues(top = 22.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        item { PageTitle("VARESA", "Your personal anime universe", text, muted) }
+        item { PageTitle("VARESA", "Your personal anime universe") }
         item {
             OutlinedTextField(
                 value = search,
@@ -757,7 +733,7 @@ private fun DiscoverPage(
         }
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("LIVE ANIME CATALOGUE", color = VaresaViolet, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("LIVE ANIME CATALOGUE", color = scheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onRefresh) { Text("↻ Refresh") }
             }
@@ -774,13 +750,13 @@ private fun DiscoverPage(
             Column {
                 Text(
                     if (favouriteGenres.isEmpty()) "POPULAR PICKS" else "RECOMMENDED FOR YOU",
-                    color = VaresaViolet,
+                    color = scheme.primary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     if (favouriteGenres.isEmpty()) "Popular titles from Kitsu" else "Picked using genres from your saved anime",
-                    color = muted,
+                    color = scheme.onSurfaceVariant,
                     fontSize = 11.sp,
                     modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
                 )
@@ -789,7 +765,7 @@ private fun DiscoverPage(
                         Card(
                             modifier = Modifier.width(126.dp).clickable { onOpen(anime) },
                             shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = panel)
+                            colors = CardDefaults.cardColors(containerColor = scheme.surface)
                         ) {
                             AnimeArtwork(
                                 url = anime.imageUrl,
@@ -797,16 +773,16 @@ private fun DiscoverPage(
                                 modifier = Modifier.fillMaxWidth().height(150.dp),
                                 contentScale = ContentScale.Crop
                             )
-                            Text(anime.title, color = text, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 2, modifier = Modifier.padding(9.dp))
+                            Text(anime.title, color = scheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 2, modifier = Modifier.padding(9.dp))
                         }
                     }
                 }
             }
         }
-        if (state.loading && state.items.isEmpty()) item { LoadingMessage("Loading anime from Kitsu...", muted) }
-        if (state.loading && state.items.isNotEmpty()) item { Text("Updating results...", color = muted, fontSize = 12.sp) }
+        if (state.loading && state.items.isEmpty()) item { LoadingMessage("Loading anime from Kitsu...") }
+        if (state.loading && state.items.isNotEmpty()) item { Text("Updating results...", color = scheme.onSurfaceVariant, fontSize = 12.sp) }
         if (state.offline) item {
-            Text("Offline · showing the last saved catalogue", color = muted, fontSize = 12.sp)
+            Text("Offline · showing the last saved catalogue", color = scheme.onSurfaceVariant, fontSize = 12.sp)
         }
         if (state.error != null) item {
             val retry: () -> Unit = if (state.retryOffset != null && state.retryOffset > 0) {
@@ -816,7 +792,7 @@ private fun DiscoverPage(
             } else {
                 onRefresh
             }
-            ErrorCard(state.error, panel, text, muted, retry)
+            ErrorCard(state.error, retry)
         }
         items(filtered, key = { it.id }) { anime ->
             AnimeCard(
@@ -825,10 +801,7 @@ private fun DiscoverPage(
                 onSave = { onSave(anime) },
                 onAddToCollection = { onAddToCollection(anime) },
                 onOpen = { onOpen(anime) },
-                compact = compactCards,
-                panel = panel,
-                text = text,
-                muted = muted
+                compact = compactCards
             )
         }
         if (nextOffset != null) item {
@@ -837,9 +810,9 @@ private fun DiscoverPage(
             }
         }
         if (!state.loading && state.error == null && filtered.isEmpty()) item {
-            EmptyMessage(if (state.items.isEmpty()) "No titles found. Try another search." else "No titles match this genre.", muted)
+            EmptyMessage(if (state.items.isEmpty()) "No titles found. Try another search." else "No titles match this genre.")
         }
-        item { Attribution(muted) }
+        item { Attribution() }
     }
 }
 
@@ -852,17 +825,16 @@ private fun GalleryPage(
     onToggleSaved: (Anime) -> Unit,
     onOpen: (Anime) -> Unit,
     rightsService: MediaRightsService,
-    modifier: Modifier,
-    text: Color,
-    muted: Color
+    modifier: Modifier
 ) {
+    val scheme = MaterialTheme.colorScheme
     val now = System.currentTimeMillis()
     Column(modifier.padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) { PageTitle("Gallery", "Rights-verified anime artwork", text, muted) }
+            Column(Modifier.weight(1f)) { PageTitle("Gallery", "Rights-verified anime artwork") }
             TextButton(onClick = onRefresh) { Text("Refresh") }
         }
-        if (state.offline) Text("Offline · showing saved artwork entries", color = muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+        if (state.offline) Text("Offline · showing saved artwork entries", color = scheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
         if (state.error != null && state.items.isNotEmpty()) {
             val retry: () -> Unit = if (state.retryOffset != null && state.retryOffset > 0) {
                 val retryOffset = state.retryOffset
@@ -871,18 +843,12 @@ private fun GalleryPage(
             } else {
                 onRefresh
             }
-            ErrorCard(
-                state.error,
-                MaterialTheme.colorScheme.surface,
-                text,
-                muted,
-                retry
-            )
+            ErrorCard(state.error, retry)
         }
         when {
-            state.loading && state.items.isEmpty() -> LoadingMessage("Loading artwork...", muted)
-            state.error != null && state.items.isEmpty() -> ErrorCard(state.error, MaterialTheme.colorScheme.surface, text, muted, onRefresh)
-            state.items.isEmpty() -> EmptyMessage("No artwork is available right now.", muted)
+            state.loading && state.items.isEmpty() -> LoadingMessage("Loading artwork...")
+            state.error != null && state.items.isEmpty() -> ErrorCard(state.error, onRefresh)
+            state.items.isEmpty() -> EmptyMessage("No artwork is available right now.")
             else -> LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -893,10 +859,11 @@ private fun GalleryPage(
                 items(state.items, key = { it.id }) { anime ->
                     val assets = anime.toNormalizedRecord().assets
                     val displayable = rightsService.assetsPermittedForDisplay(assets, now)
+                    val reviewed = assets.any { it.permissions.reviewStatus == RightsReviewStatus.VERIFIED }
                     Card(
                         modifier = Modifier.fillMaxWidth().clickable { onOpen(anime) },
                         shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        colors = CardDefaults.cardColors(containerColor = scheme.surface)
                     ) {
                         Column(Modifier.fillMaxWidth()) {
                             if (displayable.isNotEmpty()) {
@@ -908,7 +875,7 @@ private fun GalleryPage(
                                     contentScale = ContentScale.Crop
                                 )
                                 if (displayable.size > 1) {
-                                    Text("+${displayable.size - 1} more", color = muted, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp, start = 8.dp))
+                                    Text("+${displayable.size - 1} more", color = scheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp, start = 8.dp))
                                 }
                                 primary.attribution.let { attr ->
                                     if (attr.creator != null || attr.credit != null || attr.sourceName != null) {
@@ -917,7 +884,7 @@ private fun GalleryPage(
                                                 append("by ")
                                                 append(attr.creator ?: attr.sourceName ?: "unknown")
                                             },
-                                            color = muted,
+                                            color = scheme.onSurfaceVariant,
                                             fontSize = 9.sp,
                                             modifier = Modifier.padding(top = 2.dp, start = 8.dp, end = 8.dp),
                                             maxLines = 1
@@ -926,19 +893,21 @@ private fun GalleryPage(
                                 }
                                 primary.license.let { lic ->
                                     if (lic.name != null) {
-                                        Text(lic.name, color = VaresaViolet, fontSize = 9.sp, modifier = Modifier.padding(top = 1.dp, start = 8.dp, end = 8.dp), maxLines = 1)
+                                        Text(humanReadableLicence(lic.name), color = scheme.primary, fontSize = 9.sp, modifier = Modifier.padding(top = 1.dp, start = 8.dp, end = 8.dp), maxLines = 1)
                                     }
                                 }
                             } else {
-                                Box(Modifier.fillMaxWidth().height(160.dp).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                                    Text("Rights pending", color = muted, fontSize = 10.sp)
-                                }
+                                RightsPendingCard(
+                                    reviewed = reviewed,
+                                    assets = assets,
+                                    modifier = Modifier.fillMaxWidth().height(160.dp)
+                                )
                             }
                             Spacer(Modifier.height(8.dp))
-                            Text(anime.title, Modifier.weight(1f).padding(vertical = 8.dp, horizontal = 8.dp), color = text, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                            Text(anime.title, Modifier.weight(1f).padding(vertical = 8.dp, horizontal = 8.dp), color = scheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 2)
                             Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.End) {
                                 TextButton(onClick = { onToggleSaved(anime) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                                    Text(if (anime.id in savedIds) "♥" else "♡", color = VaresaViolet, fontSize = 19.sp)
+                                    Text(if (anime.id in savedIds) "♥" else "♡", color = scheme.primary, fontSize = 19.sp)
                                 }
                             }
                         }
@@ -955,7 +924,54 @@ private fun GalleryPage(
                 Text(if (state.loading) "Loading more artwork..." else "Load more artwork")
             }
         }
-        Attribution(muted)
+        Attribution()
+    }
+}
+
+/**
+ * Honest rights-pending / rights-denied state for a gallery item that cannot be
+ * displayed. Reviewed-but-denied assets explain the licence; unreviewed assets
+ * are genuinely pending review.
+ */
+@Composable
+private fun RightsPendingCard(
+    reviewed: Boolean,
+    assets: List<MediaAsset>,
+    modifier: Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val licence = assets.firstOrNull { it.license.name.isNotBlank() }?.license?.name
+    Box(
+        modifier = modifier.background(scheme.surfaceVariant),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                imageVector = ImageVector.vectorResource(id = R.drawable.ic_rights_pending),
+                contentDescription = null
+            )
+            Text(
+                if (reviewed) "Rights not cleared" else "Rights pending",
+                color = scheme.onSurfaceVariant,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1
+            )
+            Text(
+                if (reviewed) {
+                    buildString {
+                        append("Licence not cleared for display: ")
+                        append(licence ?: "unspecified")
+                    }
+                } else {
+                    "Awaiting rights review from the source."
+                },
+                color = scheme.onSurfaceVariant,
+                fontSize = 8.sp,
+                maxLines = 2,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+        }
     }
 }
 
@@ -973,13 +989,11 @@ private fun VideosPage(
     watchedVideos: Set<String>,
     onToggleWatched: (String) -> Unit,
     anime: List<Anime>,
-    modifier: Modifier,
-    text: Color,
-    muted: Color,
-    panel: Color
+    modifier: Modifier
 ) {
+    val scheme = MaterialTheme.colorScheme
     Column(modifier.padding(horizontal = 18.dp, vertical = 22.dp).imePadding().verticalScroll(rememberScrollState())) {
-        PageTitle("Videos", "Anime trailers, openings and memorable scenes", text, muted)
+        PageTitle("Videos", "Anime trailers, openings and memorable scenes")
         OutlinedTextField(
             value = query,
             onValueChange = onQuery,
@@ -1000,13 +1014,13 @@ private fun VideosPage(
         Card(
             modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp).clickable { onSearch("") },
             shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = panel)
+            colors = CardDefaults.cardColors(containerColor = scheme.surface)
         ) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("▷", color = VaresaViolet, fontSize = 20.sp)
+                Text("▷", color = scheme.primary, fontSize = 20.sp)
                 Spacer(Modifier.width(12.dp))
-                Text("Open anime search on YouTube", color = text, modifier = Modifier.weight(1f))
-                Text("Open", color = VaresaViolet, fontSize = 12.sp)
+                Text("Open anime search on YouTube", color = scheme.onSurface, modifier = Modifier.weight(1f))
+                Text("Open", color = scheme.primary, fontSize = 12.sp)
             }
         }
         val trailers = anime.filter { it.videoId.isNotBlank() }.distinctBy { it.videoId }.map { anime ->
@@ -1021,7 +1035,7 @@ private fun VideosPage(
         }
         if (trailers.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))
-            Text("OFFICIAL VIDEO PREVIEWS", color = VaresaViolet, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("OFFICIAL VIDEO PREVIEWS", color = scheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             trailers.forEach { video ->
                 val isSaved = savedVideos.any { it.id == video.id }
@@ -1031,7 +1045,7 @@ private fun VideosPage(
                         onOpenVideo(video)
                     },
                     shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = panel)
+                    colors = CardDefaults.cardColors(containerColor = scheme.surface)
                 ) {
                     Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         AnimeArtwork(
@@ -1041,20 +1055,20 @@ private fun VideosPage(
                             contentScale = ContentScale.Crop
                         )
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                            Text(video.title, color = text, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                            Text(video.title, color = scheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 2)
                             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (video.channel.isNotBlank()) {
-                                    Text(video.channel, color = muted, fontSize = 10.sp, maxLines = 1)
+                                    Text(video.channel, color = scheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 1)
                                 }
-                                Text(if (isSaved) "Saved" else "Save", color = VaresaViolet, fontSize = 10.sp)
-                                Text(if (isQueued) "Queued" else "Queue", color = VaresaViolet, fontSize = 10.sp)
+                                Text(if (isSaved) "Saved" else "Save", color = scheme.primary, fontSize = 10.sp)
+                                Text(if (isQueued) "Queued" else "Queue", color = scheme.primary, fontSize = 10.sp)
                             }
                         }
                         TextButton(
                             onClick = { onOpenVideo(video) },
                             contentPadding = PaddingValues(horizontal = 8.dp)
                         ) {
-                            Text("Open", color = VaresaViolet, fontSize = 12.sp)
+                            Text("Open", color = scheme.primary, fontSize = 12.sp)
                         }
                     }
                 }
@@ -1066,7 +1080,7 @@ private fun VideosPage(
                 + "YouTube or your browser. Showing general YouTube search results inside Varesa requires a "
                 + "YouTube Data API key; no key is included in this app. The search query is always exactly "
                 + "\"anime\".",
-            color = muted,
+            color = scheme.onSurfaceVariant,
             fontSize = 12.sp
         )
     }
@@ -1082,11 +1096,9 @@ private fun SavedPage(
     onCreateCollection: () -> Unit,
     onDeleteCollection: (String) -> Unit,
     onRemoveFromCollection: (String, Anime) -> Unit,
-    modifier: Modifier,
-    text: Color,
-    muted: Color,
-    panel: Color
+    modifier: Modifier
 ) {
+    val scheme = MaterialTheme.colorScheme
     var selectedCollection by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmDeleteCollection by remember { mutableStateOf(false) }
     val chosenCollection = selectedCollection?.takeIf { it in collections }
@@ -1096,7 +1108,7 @@ private fun SavedPage(
         contentPadding = PaddingValues(top = 22.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        item { PageTitle("Saved", "Favourites and your own collections", text, muted) }
+        item { PageTitle("Saved", "Favourites and your own collections") }
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(chosenCollection == null, { selectedCollection = null }, label = { Text("Favourites (${saved.size})") })
@@ -1129,13 +1141,13 @@ private fun SavedPage(
         }
         if (visibleAnime.isEmpty()) {
             item {
-                Card(colors = CardDefaults.cardColors(containerColor = panel)) {
+                Card(colors = CardDefaults.cardColors(containerColor = scheme.surface)) {
                     Column(Modifier.fillMaxWidth().padding(18.dp)) {
-                        Text(if (chosenCollection == null) "Nothing saved yet" else "This collection is empty", color = text, fontWeight = FontWeight.Bold)
+                        Text(if (chosenCollection == null) "Nothing saved yet" else "This collection is empty", color = scheme.onSurface, fontWeight = FontWeight.Bold)
                         Text(
                             if (chosenCollection == null) "Open Discover and save an anime to keep it here."
                             else "Open an anime and add it to this collection.",
-                            color = muted,
+                            color = scheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 5.dp)
                         )
                     }
@@ -1149,9 +1161,6 @@ private fun SavedPage(
                     onSave = { onRemove(anime) },
                     onOpen = { onOpen(anime) },
                     compact = false,
-                    panel = panel,
-                    text = text,
-                    muted = muted,
                     showSave = false,
                     onAddToCollection = { onAddToCollection(anime) }
                 )
@@ -1163,7 +1172,7 @@ private fun SavedPage(
                 }
             }
         }
-        item { Text("Favourites and collections are stored on this device.", color = muted, fontSize = 11.sp) }
+        item { Text("Favourites and collections are stored on this device.", color = scheme.onSurfaceVariant, fontSize = 11.sp) }
     }
 }
 
@@ -1181,13 +1190,12 @@ private fun CharactersPage(
     onLoadMore: (Int) -> Unit,
     onOpenCharacter: (CharacterItem) -> Unit,
     rightsService: MediaRightsService,
-    modifier: Modifier,
-    text: Color,
-    muted: Color
+    modifier: Modifier
 ) {
+    val scheme = MaterialTheme.colorScheme
     val now = System.currentTimeMillis()
     Column(modifier.padding(horizontal = 16.dp, vertical = 22.dp).imePadding().verticalScroll(rememberScrollState())) {
-        PageTitle("Characters", "Genshin characters from Wikimedia Commons", text, muted)
+        PageTitle("Characters", "Genshin characters from Wikimedia Commons")
         OutlinedTextField(
             value = search,
             onValueChange = onSearch,
@@ -1202,17 +1210,17 @@ private fun CharactersPage(
         )
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("GENSHIN CHARACTERS", color = VaresaViolet, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("GENSHIN CHARACTERS", color = scheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
             TextButton(onClick = onRefresh) { Text("Refresh") }
         }
         if (error != null && items.isEmpty()) {
-            ErrorCard(error, MaterialTheme.colorScheme.surface, text, muted, onRefresh)
+            ErrorCard(error, onRefresh)
         }
         when {
-            loading && items.isEmpty() -> LoadingMessage("Loading characters...", muted)
-            error != null && items.isEmpty() -> ErrorCard(error, MaterialTheme.colorScheme.surface, text, muted, onRefresh)
-            items.isEmpty() -> EmptyMessage("No characters found. Try searching for a character name.", muted)
+            loading && items.isEmpty() -> LoadingMessage("Loading characters...")
+            error != null && items.isEmpty() -> ErrorCard(error, onRefresh)
+            items.isEmpty() -> EmptyMessage("No characters found. Try searching for a character name.")
             else -> LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 modifier = Modifier.weight(1f),
@@ -1222,10 +1230,11 @@ private fun CharactersPage(
             ) {
                 items(items, key = { it.entity.id.value }) { character ->
                     val displayable = rightsService.assetsPermittedForDisplay(character.assets, now)
+                    val reviewed = character.assets.any { it.permissions.reviewStatus == RightsReviewStatus.VERIFIED }
                     Card(
                         modifier = Modifier.fillMaxWidth().clickable { onOpenCharacter(character) },
                         shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        colors = CardDefaults.cardColors(containerColor = scheme.surface)
                     ) {
                         Column(Modifier.fillMaxWidth()) {
                             if (displayable.isNotEmpty()) {
@@ -1243,7 +1252,7 @@ private fun CharactersPage(
                                                 append("by ")
                                                 append(attr.creator ?: attr.sourceName ?: "unknown")
                                             },
-                                            color = muted,
+                                            color = scheme.onSurfaceVariant,
                                             fontSize = 9.sp,
                                             modifier = Modifier.padding(top = 2.dp, start = 8.dp, end = 8.dp),
                                             maxLines = 1
@@ -1252,16 +1261,14 @@ private fun CharactersPage(
                                 }
                                 primary.license.let { lic ->
                                     if (lic.name != null) {
-                                        Text(lic.name, color = VaresaViolet, fontSize = 9.sp, modifier = Modifier.padding(top = 1.dp, start = 8.dp, end = 8.dp), maxLines = 1)
+                                        Text(humanReadableLicence(lic.name), color = scheme.primary, fontSize = 9.sp, modifier = Modifier.padding(top = 1.dp, start = 8.dp, end = 8.dp), maxLines = 1)
                                     }
                                 }
                             } else {
-                                Box(Modifier.fillMaxWidth().height(160.dp).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                                    Text("Rights pending", color = muted, fontSize = 10.sp)
-                                }
+                                RightsPendingCard(reviewed = reviewed, assets = character.assets, modifier = Modifier.fillMaxWidth().height(160.dp))
                             }
                             Spacer(Modifier.height(8.dp))
-                            Text(character.entity.display.title, Modifier.weight(1f).padding(vertical = 8.dp, horizontal = 8.dp), color = text, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                            Text(character.entity.display.title, Modifier.weight(1f).padding(vertical = 8.dp, horizontal = 8.dp), color = scheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 2)
                         }
                     }
                 }
@@ -1281,68 +1288,68 @@ private fun SettingsPage(
     compactCards: Boolean,
     onCompactCards: (Boolean) -> Unit,
     onClearCache: () -> Unit,
-    modifier: Modifier,
-    panel: Color,
-    text: Color,
-    muted: Color
+    modifier: Modifier
 ) {
+    val scheme = MaterialTheme.colorScheme
     LazyColumn(modifier.padding(horizontal = 18.dp), contentPadding = PaddingValues(top = 22.dp, bottom = 24.dp)) {
-        item { PageTitle("Settings", "Shape your Varesa experience", text, muted) }
+        item { PageTitle("Settings", "Shape your Varesa experience") }
         item {
-            Text("APPEARANCE", color = VaresaViolet, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+            Text("APPEARANCE", color = scheme.primary, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(appearanceMode == "light", { onAppearanceMode("light") }, label = { Text("Light") })
                 FilterChip(appearanceMode == "dark", { onAppearanceMode("dark") }, label = { Text("Dark") })
                 FilterChip(appearanceMode == "system", { onAppearanceMode("system") }, label = { Text("System") })
             }
-            Text("Follows the system day/night theme when set to System.", color = muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
-            accentColorRow(accentColor, onAccentColor, text, muted)
-            SettingRow("Compact catalogue cards", "Show more information in less space", compactCards, onCompactCards, text, muted)
+            Text("Follows the system day/night theme when set to System.", color = scheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+            accentColorRow(accentColor, onAccentColor)
+            SettingRow("Compact catalogue cards", "Show more information in less space", compactCards, onCompactCards)
         }
         item {
-            Text("CATALOGUE ORDER", color = VaresaViolet, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+            Text("CATALOGUE ORDER", color = scheme.primary, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(catalogSort == "popular", { onCatalogSort("popular") }, label = { Text("Popular") })
                 FilterChip(catalogSort == "recent", { onCatalogSort("recent") }, label = { Text("Recently added") })
             }
         }
         item {
-            Text("STORAGE", color = VaresaViolet, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
-            Card(colors = CardDefaults.cardColors(containerColor = panel)) {
+            Text("STORAGE", color = scheme.primary, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+            Card(colors = CardDefaults.cardColors(containerColor = scheme.surface)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Cached catalogue and artwork", color = text, fontWeight = FontWeight.SemiBold)
-                    Text("Clear saved catalogue snapshots and refresh from Kitsu. Artwork cache is managed automatically by Android.", color = muted, fontSize = 12.sp)
+                    Text("Cached catalogue and artwork", color = scheme.onSurface, fontWeight = FontWeight.SemiBold)
+                    Text("Clear saved catalogue snapshots and refresh from Kitsu. Artwork cache is managed automatically by Android.", color = scheme.onSurfaceVariant, fontSize = 12.sp)
                     TextButton(onClick = onClearCache) { Text("Clear catalogue cache and refresh") }
                 }
             }
         }
         item {
-            Card(Modifier.padding(top = 20.dp), colors = CardDefaults.cardColors(containerColor = panel)) {
+            Card(Modifier.padding(top = 20.dp), colors = CardDefaults.cardColors(containerColor = scheme.surface)) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Data and attribution", color = text, fontWeight = FontWeight.Bold)
-                    Text("Anime details and artwork are provided by Kitsu’s public API. Varesa is independent and is not affiliated with Kitsu. Tapping a catalogue item opens its Kitsu source page.", color = muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
-                    Text("Public catalogue reads need no API key. Private account features are not enabled.", color = muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                    Text("Data and attribution", color = scheme.onSurface, fontWeight = FontWeight.Bold)
+                    Text("Anime details and artwork are provided by Kitsu’s public API. Varesa is independent and is not affiliated with Kitsu. Tapping a catalogue item opens its Kitsu source page.", color = scheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                    Text("Public catalogue reads need no API key. Private account features are not enabled.", color = scheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                 }
             }
         }
-        item { Text("Varesa 1.0.0", color = muted, fontSize = 11.sp, modifier = Modifier.padding(top = 18.dp)) }
+        item { Text("Varesa 1.0.0", color = scheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(top = 18.dp)) }
     }
 }
 
 @Composable
-private fun SettingRow(title: String, subtitle: String, checked: Boolean, onChecked: (Boolean) -> Unit, text: Color, muted: Color) {
+private fun SettingRow(title: String, subtitle: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = text, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = muted, fontSize = 12.sp)
+            Text(title, color = scheme.onSurface, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = scheme.onSurfaceVariant, fontSize = 12.sp)
         }
         Switch(checked = checked, onCheckedChange = onChecked)
     }
 }
 
 @Composable
-private fun accentColorRow(accentColor: String?, onAccentColor: (String?) -> Unit, text: Color, muted: Color) {
-    Text("ACCENT COLOUR", color = VaresaViolet, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+private fun accentColorRow(accentColor: String?, onAccentColor: (String?) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Text("ACCENT COLOUR", color = scheme.primary, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         accentChip("Default", null, accentColor, onAccentColor)
         accentChip("Violet", "#B58AFF", accentColor, onAccentColor)
@@ -1350,7 +1357,7 @@ private fun accentColorRow(accentColor: String?, onAccentColor: (String?) -> Uni
         accentChip("Emerald", "#66BB6A", accentColor, onAccentColor)
         accentChip("Amber", "#FFCA28", accentColor, onAccentColor)
     }
-    Text("Choose a manual accent colour, or Default to use the dynamic wallpaper colour on supported devices.", color = muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+    Text("Choose a manual accent colour, or Default to use the dynamic wallpaper colour on supported devices.", color = scheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
 }
 
 @Composable
@@ -1365,16 +1372,14 @@ private fun AnimeCard(
     onSave: () -> Unit,
     onOpen: () -> Unit,
     compact: Boolean,
-    panel: Color,
-    text: Color,
-    muted: Color,
     showSave: Boolean = true,
     onAddToCollection: () -> Unit = {}
 ) {
+    val scheme = MaterialTheme.colorScheme
     Card(
         modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).clickable { onOpen() },
         shape = RoundedCornerShape(17.dp),
-        colors = CardDefaults.cardColors(containerColor = panel)
+        colors = CardDefaults.cardColors(containerColor = scheme.surface)
     ) {
         Row(Modifier.padding(11.dp), verticalAlignment = Alignment.Top) {
             AnimeArtwork(
@@ -1385,11 +1390,11 @@ private fun AnimeCard(
             )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(anime.title, color = text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2)
-                Text(listOfNotNull(anime.genres.take(2).joinToString(" · ").ifBlank { null }, anime.year).joinToString("  •  "), color = VaresaViolet, fontSize = 10.sp)
+                Text(anime.title, color = scheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+                Text(listOfNotNull(anime.genres.take(2).joinToString(" · ").ifBlank { null }, anime.year).joinToString("  •  "), color = scheme.primary, fontSize = 10.sp)
                 if (!compact) {
                     Spacer(Modifier.height(5.dp))
-                    Text(anime.description.ifBlank { "No synopsis is available yet." }, color = muted, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 3)
+                    Text(anime.description.ifBlank { "No synopsis is available yet." }, color = scheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 3)
                 }
                 if (showSave) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1403,54 +1408,70 @@ private fun AnimeCard(
 }
 
 @Composable
-private fun LoadingMessage(message: String, muted: Color) {
+@Composable
+private fun LoadingMessage(message: String) {
+    val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        CircularProgressIndicator(color = VaresaViolet, modifier = Modifier.size(32.dp))
+        CircularProgressIndicator(color = scheme.primary, modifier = Modifier.size(32.dp))
         Spacer(Modifier.height(10.dp))
-        Text(message, color = muted, fontSize = 13.sp)
+        Text(message, color = scheme.onSurfaceVariant, fontSize = 13.sp)
     }
 }
 
+/**
+ * Artwork image with a built-in retry. Coil loads a suitable thumbnail-scale URL;
+ * on failure the user can retry instead of being stuck with a broken image box.
+ */
 @Composable
 private fun AnimeArtwork(url: String, description: String, modifier: Modifier, contentScale: ContentScale) {
     val context = LocalContext.current
-    var failed by remember(url) { mutableStateOf(url.isBlank()) }
-    Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+    val scheme = MaterialTheme.colorScheme
+    var loadKey by remember { mutableIntStateOf(0) }
+    var failed by remember(loadKey) { mutableStateOf(false) }
+    Box(modifier.background(scheme.surfaceVariant), contentAlignment = Alignment.Center) {
         if (url.isNotBlank()) {
             AsyncImage(
                 model = ImageRequest.Builder(context).data(url).crossfade(true).build(),
                 contentDescription = description,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = contentScale,
-                placeholder = ColorPainter(MaterialTheme.colorScheme.surfaceVariant),
-                error = ColorPainter(MaterialTheme.colorScheme.surfaceVariant),
+                placeholder = ColorPainter(scheme.surfaceVariant),
+                error = ColorPainter(scheme.surfaceVariant),
                 onError = { failed = true },
                 onSuccess = { failed = false }
             )
         }
-        if (failed) Text("Artwork unavailable", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+        if (url.isNotBlank() && failed) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Artwork unavailable", color = scheme.onSurfaceVariant, fontSize = 10.sp)
+                TextButton(onClick = { loadKey++; failed = false }) { Text("Retry") }
+            }
+        }
     }
 }
 
 @Composable
-private fun ErrorCard(message: String, panel: Color, text: Color, muted: Color, retry: () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = panel)) {
+private fun ErrorCard(message: String, retry: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Card(colors = CardDefaults.cardColors(containerColor = scheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Could not load content", color = text, fontWeight = FontWeight.Bold)
-            Text(message, color = muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
+            Text("Could not load content", color = scheme.onSurface, fontWeight = FontWeight.Bold)
+            Text(message, color = scheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
             TextButton(onClick = retry) { Text("Try again") }
         }
     }
 }
 
 @Composable
-private fun EmptyMessage(message: String, muted: Color) {
-    Text(message, color = muted, modifier = Modifier.padding(vertical = 18.dp))
+private fun EmptyMessage(message: String) {
+    val scheme = MaterialTheme.colorScheme
+    Text(message, color = scheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 18.dp))
 }
 
 @Composable
-private fun Attribution(muted: Color) {
-    Text("Catalogue data and artwork provided by Kitsu. Tap a title to open its source page.", color = muted, fontSize = 10.sp, modifier = Modifier.padding(top = 12.dp, bottom = 12.dp))
+private fun Attribution() {
+    val scheme = MaterialTheme.colorScheme
+    Text("Catalogue data and artwork provided by Kitsu. Tap a title to open its source page.", color = scheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 12.dp, bottom = 12.dp))
 }
 
 @Composable
@@ -1612,7 +1633,7 @@ private fun AnimeDetailDialog(
                                             if (attr.creator?.isNotBlank() == true || attr.sourceName?.isNotBlank() == true) {
                                                 Text(
                                                     "by ${attr.creator ?: attr.sourceName}",
-                                                    color = muted,
+                                                    color = scheme.onSurfaceVariant,
                                                     fontSize = 9.sp,
                                                     maxLines = 1,
                                                     modifier = Modifier.padding(top = 2.dp)
@@ -1681,11 +1702,10 @@ private fun AnimeDetailDialog(
 private fun CharacterDetailDialog(
     character: CharacterItem,
     onDismiss: () -> Unit,
-    rightsService: MediaRightsService,
-    text: Color,
-    muted: Color
+    rightsService: MediaRightsService
 ) {
     val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
     val now = System.currentTimeMillis()
     val entity = character.entity
     val displayable = rightsService.assetsPermittedForDisplay(character.assets, now)
@@ -1698,7 +1718,7 @@ private fun CharacterDetailDialog(
     ) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).padding(horizontal = 12.dp, vertical = 8.dp)) {
             Box(
-                Modifier.fillMaxWidth().height(260.dp).background(MaterialTheme.colorScheme.surfaceVariant),
+                Modifier.fillMaxWidth().height(260.dp).background(scheme.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
                 if (primary != null) {
@@ -1709,15 +1729,15 @@ private fun CharacterDetailDialog(
                         contentScale = ContentScale.Crop
                     )
                 } else {
-                    Text("No artwork available", color = muted, fontSize = 12.sp)
+                    Text("No artwork available", color = scheme.onSurfaceVariant, fontSize = 12.sp)
                 }
                 TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
                     Text("Close")
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Text(entity.display.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            Text("Genshin character · Wikimedia Commons", color = muted, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
+            Text(entity.display.title, color = scheme.onSurface, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text("Genshin character · Wikimedia Commons", color = scheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
             primary?.attribution?.let { attr ->
                 val parts = buildList<String>() {
                     if (attr.creator?.isNotBlank() == true) add("Creator: ${attr.creator}")
@@ -1725,14 +1745,14 @@ private fun CharacterDetailDialog(
                     if (attr.sourceName?.isNotBlank() == true) add("Source: ${attr.sourceName}")
                 }
                 if (parts.isNotEmpty()) {
-                    Text(parts.joinToString(" · "), color = muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+                    Text(parts.joinToString(" · "), color = scheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
                 }
             }
             primary?.license?.let { lic ->
                 if (lic.name?.isNotBlank() == true) {
                     Text(
                         "Licence: ${humanReadableLicence(lic.name)}${lic.url?.let { " · $it" } ?: ""}",
-                        color = VaresaViolet,
+                        color = scheme.primary,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(top = 6.dp)
                     )
@@ -1740,7 +1760,7 @@ private fun CharacterDetailDialog(
             }
             if (additional.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
-                Text("MORE ARTWORK", color = VaresaViolet, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
+                Text("MORE ARTWORK", color = scheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     additional.forEach { asset ->
                         Column(Modifier.width(110.dp)) {
@@ -1750,7 +1770,7 @@ private fun CharacterDetailDialog(
                                 modifier = Modifier.width(110.dp).height(72.dp).clip(RoundedCornerShape(12.dp)),
                                 contentScale = ContentScale.Crop
                             )
-                            Text(asset.kind.name.replace('_', ' ').capitalize(), color = muted, fontSize = 10.sp, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+                            Text(asset.kind.name.replace('_', ' ').capitalize(), color = scheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
                         }
                     }
                 }
@@ -1767,7 +1787,7 @@ private fun CharacterDetailDialog(
             Text(
                 "Artwork is community-uploaded to Wikimedia Commons and is not official HoYoverse artwork. " +
                     "Rights are verified per image before display.",
-                color = muted,
+                color = scheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
                 lineHeight = 16.sp,
@@ -1788,11 +1808,10 @@ private fun VideoDetailDialog(
     onAddToQueue: (Video) -> Unit,
     onRemoveFromQueue: (String) -> Unit,
     watchedVideos: Set<String>,
-    onToggleWatched: (String) -> Unit,
-    text: Color,
-    muted: Color
+    onToggleWatched: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
     val isSaved = savedVideos.any { it.id == video.id }
     val isQueued = videoQueue.any { it.id == video.id }
     val isWatched = video.id in watchedVideos
@@ -1820,7 +1839,7 @@ private fun VideoDetailDialog(
             Spacer(Modifier.height(12.dp))
             Text(video.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             if (video.channel?.isNotBlank() == true) {
-                Text(video.channel, color = muted, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
+                Text(video.channel, color = scheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
             }
             video.description?.takeIf { it.isNotBlank() }?.let { description ->
                 Spacer(Modifier.height(12.dp))
@@ -1856,7 +1875,7 @@ private fun VideoDetailDialog(
             Text(
                 "Videos play on YouTube. Varesa does not like videos on your behalf, download videos, "
                 + "or offer offline playback unless the media licence explicitly permits it.",
-                color = muted,
+                color = scheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
                 maxLines = 3
