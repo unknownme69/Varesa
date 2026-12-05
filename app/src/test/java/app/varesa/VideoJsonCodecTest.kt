@@ -84,4 +84,48 @@ class VideoJsonCodecTest {
         assertTrue(encoded.startsWith("["))
         assertTrue(encoded.endsWith("]"))
     }
+
+    @Test
+    fun savedVideosToggleAddRemoveRoundTrips() {
+        // Mirrors VaresaStore.toggleSavedVideo: add when absent, remove when present.
+        val video = Video("v1", "Opening", videoUrl = "https://youtube.com/watch?v=v1")
+        var saved = emptyList<Video>()
+        saved = if (saved.any { it.id == video.id }) saved.filterNot { it.id == video.id }
+        else saved.toMutableList().apply { add(0, video) }
+        val afterAdd = VideoJsonCodec.decode(VideoJsonCodec.encode(saved))
+        assertEquals(1, afterAdd.size)
+        assertEquals(video, afterAdd.single())
+
+        saved = if (saved.any { it.id == video.id }) saved.filterNot { it.id == video.id } else saved
+        val afterRemove = VideoJsonCodec.decode(VideoJsonCodec.encode(saved))
+        assertTrue(afterRemove.isEmpty())
+    }
+
+    @Test
+    fun videoQueueAddDeduplicatesAndRoundTrips() {
+        // Mirrors VaresaStore.addToQueue: a video already queued is not added again.
+        val v1 = Video("v1", "One", videoUrl = "https://youtube.com/watch?v=v1")
+        val v2 = Video("v2", "Two", videoUrl = "https://youtube.com/watch?v=v2")
+        val queue = mutableListOf<Video>()
+        listOf(v1, v2, v1).forEach { candidate ->
+            if (queue.none { it.id == candidate.id }) queue.add(candidate)
+        }
+        assertEquals(listOf(v1, v2), queue)
+        val decoded = VideoJsonCodec.decode(VideoJsonCodec.encode(queue))
+        assertEquals(listOf(v1, v2), decoded)
+    }
+
+    @Test
+    fun videoQueueRemoveLeavesRemainingVideosRoundTripped() {
+        // Mirrors VaresaStore.removeFromQueue: filter by id, then persist.
+        val v1 = Video("v1", "One", videoUrl = "https://youtube.com/watch?v=v1")
+        val v2 = Video("v2", "Two", videoUrl = "https://youtube.com/watch?v=v2")
+        val queue = mutableListOf(v1, v2)
+        queue.removeIf { it.id == "v1" }
+        assertEquals(listOf(v2), queue)
+        val decoded = VideoJsonCodec.decode(VideoJsonCodec.encode(queue))
+        assertEquals(listOf(v2), decoded)
+        assertEquals(1, decoded.size)
+        assertNull(decoded.single().channel)
+    }
 }

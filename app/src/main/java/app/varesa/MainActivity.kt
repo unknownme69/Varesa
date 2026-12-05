@@ -48,6 +48,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -74,10 +75,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -940,7 +943,7 @@ private fun RightsPendingCard(
     modifier: Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    val licence = assets.firstOrNull { it.license.name.isNotBlank() }?.license?.name
+    val licence = assets.firstOrNull { it.license.name?.isNotBlank() == true }?.license?.name
     Box(
         modifier = modifier.background(scheme.surfaceVariant),
         contentAlignment = Alignment.Center
@@ -1057,7 +1060,7 @@ private fun VideosPage(
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
                             Text(video.title, color = scheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 2)
                             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (video.channel.isNotBlank()) {
+                                if (video.channel?.isNotBlank() == true) {
                                     Text(video.channel, color = scheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 1)
                                 }
                                 Text(if (isSaved) "Saved" else "Save", color = scheme.primary, fontSize = 10.sp)
@@ -1408,7 +1411,6 @@ private fun AnimeCard(
 }
 
 @Composable
-@Composable
 private fun LoadingMessage(message: String) {
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1490,6 +1492,7 @@ private fun AnimeDetailDialog(
 ) {
     val context = LocalContext.current
     val now = System.currentTimeMillis()
+    val scheme = MaterialTheme.colorScheme
     val assets = anime.toNormalizedRecord().assets
     val displayable = rightsService.assetsPermittedForDisplay(assets, now)
     val primaryAsset = displayable.firstOrNull { it.kind == MediaKind.COVER || it.kind == MediaKind.POSTER }
@@ -1504,7 +1507,7 @@ private fun AnimeDetailDialog(
             var offsetY by remember(anime.id) { mutableStateOf(0f) }
             var imageIndex by remember(anime.id) { mutableIntStateOf(displayable.indexOfFirst { it == primaryAsset }.coerceAtLeast(0)) }
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-                val current = displayable.elementAtOrDefault(imageIndex)
+                val current = displayable.getOrNull(imageIndex)
                 val imageUrl = current?.mediaUrl?.value
                     ?: anime.coverUrl.ifBlank { anime.imageUrl }
                 if (current != null) {

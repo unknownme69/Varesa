@@ -172,6 +172,50 @@ class VaresaStore(private val context: Context) {
     private fun cacheKey(query: String, sort: String): String =
         "catalog_${sort}_${query.trim().lowercase().hashCode().toString(16)}"
 
+    /** Videos the user has explicitly saved to favourites. */
+    val savedVideos: List<Video>
+        get() = VideoJsonCodec.decode(preferences.getString(KEY_SAVED_VIDEOS, null) ?: "[]")
+
+    /** Toggle a video in the saved favourites. */
+    fun toggleSavedVideo(video: Video): List<Video> {
+        val updated = savedVideos.toMutableList()
+        val index = updated.indexOfFirst { it.id == video.id }
+        if (index >= 0) updated.removeAt(index) else updated.add(0, video)
+        preferences.edit().putString(KEY_SAVED_VIDEOS, VideoJsonCodec.encode(updated)).apply()
+        return updated
+    }
+
+    /** Videos in the user's playback queue, oldest first. */
+    val videoQueue: List<Video>
+        get() = VideoJsonCodec.decode(preferences.getString(KEY_VIDEO_QUEUE, null) ?: "[]")
+
+    /** Add a video to the queue when it is not already queued. */
+    fun addToQueue(video: Video): List<Video> {
+        val updated = videoQueue.toMutableList()
+        if (updated.none { it.id == video.id }) updated.add(video)
+        preferences.edit().putString(KEY_VIDEO_QUEUE, VideoJsonCodec.encode(updated)).apply()
+        return updated
+    }
+
+    /** Remove a video from the queue. */
+    fun removeFromQueue(videoId: String): List<Video> {
+        val updated = videoQueue.filterNot { it.id == videoId }
+        preferences.edit().putString(KEY_VIDEO_QUEUE, VideoJsonCodec.encode(updated)).apply()
+        return updated
+    }
+
+    /** Video ids the user has marked watched. */
+    val watchedVideos: Set<String>
+        get() = preferences.getStringSet(KEY_WATCHED_VIDEOS, emptySet())?.toSet() ?: emptySet()
+
+    /** Toggle a video's watched status. */
+    fun toggleWatched(videoId: String): Set<String> {
+        val updated = watchedVideos.toMutableSet()
+        if (updated.contains(videoId)) updated.remove(videoId) else updated.add(videoId)
+        preferences.edit().putStringSet(KEY_WATCHED_VIDEOS, updated).apply()
+        return updated
+    }
+
     private companion object {
         const val KEY_SAVED = "saved_anime"
         const val KEY_COLLECTIONS = "anime_collections"
@@ -182,50 +226,6 @@ class VaresaStore(private val context: Context) {
         const val KEY_VIDEO_QUEUE = "video_queue"
         const val KEY_WATCHED_VIDEOS = "watched_videos"
     }
-}
-
-/** Videos the user has explicitly saved to favourites. */
-val savedVideos: List<Video>
-    get() = VideoJsonCodec.decode(preferences.getString(KEY_SAVED_VIDEOS, null) ?: "[]")
-
-/** Toggle a video in the saved favourites. */
-fun toggleSavedVideo(video: Video): List<Video> {
-    val updated = savedVideos.toMutableList()
-    val index = updated.indexOfFirst { it.id == video.id }
-    if (index >= 0) updated.removeAt(index) else updated.add(0, video)
-    preferences.edit().putString(KEY_SAVED_VIDEOS, VideoJsonCodec.encode(updated)).apply()
-    return updated
-}
-
-/** Videos in the user's playback queue, oldest first. */
-val videoQueue: List<Video>
-    get() = VideoJsonCodec.decode(preferences.getString(KEY_VIDEO_QUEUE, null) ?: "[]")
-
-/** Add a video to the queue when it is not already queued. */
-fun addToQueue(video: Video): List<Video> {
-    val updated = videoQueue.toMutableList()
-    if (updated.none { it.id == video.id }) updated.add(video)
-    preferences.edit().putString(KEY_VIDEO_QUEUE, VideoJsonCodec.encode(updated)).apply()
-    return updated
-}
-
-/** Remove a video from the queue. */
-fun removeFromQueue(videoId: String): List<Video> {
-    val updated = videoQueue.filterNot { it.id == videoId }
-    preferences.edit().putString(KEY_VIDEO_QUEUE, VideoJsonCodec.encode(updated)).apply()
-    return updated
-}
-
-/** Video ids the user has marked watched. */
-val watchedVideos: Set<String>
-    get() = preferences.getStringSet(KEY_WATCHED_VIDEOS, emptySet()).toSet()
-
-/** Toggle a video's watched status. */
-fun toggleWatched(videoId: String): Set<String> {
-    val updated = watchedVideos.toMutableSet()
-    if (updated.contains(videoId)) updated.remove(videoId) else updated.add(videoId)
-    preferences.edit().putStringSet(KEY_WATCHED_VIDEOS, updated).apply()
-    return updated
 }
 
 /** True when [value] is a #RRGGBB (or #AARRGGBB) hex color string. */
