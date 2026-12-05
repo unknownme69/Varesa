@@ -163,7 +163,7 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
     var showCreateCollection by remember { mutableStateOf(false) }
     var viewingAnime by remember { mutableStateOf<Anime?>(null) }
     var viewingImageOnly by remember { mutableStateOf(false) }
-    val downloadScope = remember { rememberCoroutineScope() }
+    val downloadScope = rememberCoroutineScope()
     var downloadTargetId by remember { mutableStateOf<String?>(null) }
     var downloadState by remember { mutableStateOf<DownloadState?>(null) }
 

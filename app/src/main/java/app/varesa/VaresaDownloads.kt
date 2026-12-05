@@ -47,7 +47,7 @@ object VaresaDownloads {
         val stored = prefs(context).getString(KEY_DOWNLOADED, null) ?: return emptyList()
         return buildList {
             for (item in stored.split(",")) {
-                if (item.isBlank()) return@forEach
+                if (item.isBlank()) continue
                 val parts = item.split(":", limit = 2)
                 if (parts.size == 2)
                     add(ProviderQualifiedId(ProviderId(parts[0]), parts[1]))
