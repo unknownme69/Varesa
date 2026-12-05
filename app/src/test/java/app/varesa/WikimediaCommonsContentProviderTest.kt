@@ -44,7 +44,7 @@ class WikimediaCommonsContentProviderTest {
         }
     """.trimIndent()
 
-    private val commonsUrlSnippet = "action=query&format=json&generator=search&gsrsearch=anime&gsrnamespace=6&gsrlimit=50&gsroffset=0&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=800"
+    private val commonsUrlSnippet = "action=query&format=json&generator=search&gsrsearch=anime&gsrnamespace=6&gsrlimit=50&gsroffset=0&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=800"
 
     // ---- Test double ---
 
