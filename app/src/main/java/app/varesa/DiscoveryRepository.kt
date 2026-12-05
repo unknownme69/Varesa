@@ -7,7 +7,6 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withPermit
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Semaphore
 
@@ -59,8 +58,11 @@ class DiscoveryRepository private constructor(
             supervisorScope {
                 val jobs = providers.values.map { provider ->
                     async(start = CoroutineStart.LAZY) {
-                        semaphore.withPermit {
+                        semaphore.acquire()
+                        try {
                             fetchProviderOutcome(provider, request)
+                        } finally {
+                            semaphore.release()
                         }
                     }
                 }
