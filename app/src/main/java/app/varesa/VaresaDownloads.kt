@@ -45,6 +45,11 @@ object VaresaDownloads {
     /** All asset IDs currently downloaded for offline use. */
     fun listDownloaded(context: Context): List<ProviderQualifiedId> {
         val stored = prefs(context).getString(KEY_DOWNLOADED, null) ?: return emptyList()
+        return parseDownloadedIds(stored)
+    }
+
+    /** Parses the comma-separated "providerId:remoteId" stored string into asset IDs. */
+    internal fun parseDownloadedIds(stored: String): List<ProviderQualifiedId> {
         return buildList {
             for (item in stored.split(",")) {
                 if (item.isBlank()) continue
@@ -104,17 +109,18 @@ object VaresaDownloads {
         val file = downloadedFile(context, assetId)
         val deleted = file.delete()
         val remaining = listDownloaded(context).filter { it != assetId }
-        prefs(context).edit().putString(KEY_DOWNLOADED, serialize(remaining)).apply()
+        prefs(context).edit().putString(KEY_DOWNLOADED, serializeDownloadedIds(remaining)).apply()
         return deleted
     }
 
     private fun recordDownloaded(context: Context, assetId: ProviderQualifiedId) {
         val current = listDownloaded(context).toMutableList()
         if (assetId !in current) current.add(assetId)
-        prefs(context).edit().putString(KEY_DOWNLOADED, serialize(current)).apply()
+        prefs(context).edit().putString(KEY_DOWNLOADED, serializeDownloadedIds(current)).apply()
     }
 
-    private fun serialize(ids: List<ProviderQualifiedId>): String =
+    /** Serializes asset IDs into the comma-separated "providerId:remoteId" stored string. */
+    internal fun serializeDownloadedIds(ids: List<ProviderQualifiedId>): String =
         ids.joinToString(",") { "${it.providerId.value}:${it.remoteId}" }
 
     private fun Drawable.toDownloadBitmap(): Bitmap? {
