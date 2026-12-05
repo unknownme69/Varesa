@@ -1561,7 +1561,7 @@ private fun AnimeDetailDialog(
                                 if (attr.sourceName?.isNotBlank() == true) add("Source: ${attr.sourceName}")
                             }
                             if (byline.isNotEmpty()) {
-                                Text(byline.joinToString(" · "), color = Color(0xFFE4E1EA), fontSize = 10.sp, maxLines = 2, modifier = Modifier.padding(top = 2.dp, horizontal = 24.dp))
+                                Text(byline.joinToString(" · "), color = Color(0xFFE4E1EA), fontSize = 10.sp, maxLines = 2, modifier = Modifier.padding(start = 24.dp, top = 2.dp, end = 24.dp))
                             }
                         }
                     }
