@@ -26,9 +26,9 @@ import java.util.concurrent.ConcurrentHashMap
  * implementation reuses Android SharedPreferences (the same mechanism
  * [VaresaStore] uses) so no new persistence technology is introduced.
  */
-class NormalizedCache private constructor(
+class NormalizedCache(
     private val storage: CacheStorage,
-    private val maxSize: Int,
+    private val maxSize: Int = 500,
 ) {
 
     private val lock = Any()
@@ -36,10 +36,6 @@ class NormalizedCache private constructor(
     private val entries = ConcurrentHashMap<String, CacheEntry>()
     /** providerId -> freshUntilEpochMillis (provider-level cache freshness TTL). */
     private val providerFreshUntil = ConcurrentHashMap<String, Long>()
-
-    constructor(storage: CacheStorage) : this(storage, 500)
-
-    constructor(storage: CacheStorage, maxSize: Int) : this(storage, maxSize)
 
     /** Put an entity, tagged with the current time and its provider TTL. */
     fun putEntity(entity: ContentEntity, nowEpochMillis: Long = System.currentTimeMillis()) {
