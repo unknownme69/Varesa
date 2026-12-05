@@ -58,10 +58,13 @@ class MediaRightsService(
     ): Boolean {
         // A review requires a canonical source page and attribution to be auditable.
         if (asset.canonicalSourceUrl.value.isBlank()) return false
-        if (asset.attribution.creator.isBlank() && asset.attribution.credit.isBlank() && asset.attribution.sourceName.isBlank()) {
+        if (asset.attribution.creator?.isBlank() == true
+            && asset.attribution.credit?.isBlank() == true
+            && asset.attribution.sourceName?.isBlank() == true
+        ) {
             return false
         }
-        val licenceName = asset.license.name.orBlank()
+        val licenceName = (asset.license.name ?: "").lowercase()
         val uses = permittedUsesForLicence(licenceName) ?: return false
         val evidence = buildString {
             append("Rights reviewed from source metadata. ")

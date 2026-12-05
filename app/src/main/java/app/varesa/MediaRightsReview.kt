@@ -119,9 +119,12 @@ interface MediaRightsStorage {
 class InMemoryMediaRightsStorage : MediaRightsStorage {
     private val store = ConcurrentHashMap<ProviderQualifiedId, MediaPermissions>()
     override fun readAll(): Map<ProviderQualifiedId, MediaPermissions> = store.toMap()
-    override fun write(assetId: ProviderQualifiedId, permissions: MediaPermissions) =
+    override fun write(assetId: ProviderQualifiedId, permissions: MediaPermissions) {
         store[assetId] = permissions
-    override fun remove(assetId: ProviderQualifiedId) = store.remove(assetId)
+    }
+    override fun remove(assetId: ProviderQualifiedId) {
+        store.remove(assetId)
+    }
 }
 
 /**
