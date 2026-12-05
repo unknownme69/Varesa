@@ -4,9 +4,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withPermit
 import java.util.concurrent.ConcurrentHashMap
@@ -57,10 +56,9 @@ class DiscoveryRepository private constructor(
      */
     suspend fun fetch(request: DiscoveryRequest): DiscoveryResult =
         withContext(dispatcher) {
-            coroutineScope {
-                val supervisor = SupervisorJob()
+            supervisorScope {
                 val jobs = providers.values.map { provider ->
-                    async(context = supervisor, start = CoroutineStart.LAZY) {
+                    async(start = CoroutineStart.LAZY) {
                         semaphore.withPermit {
                             fetchProviderOutcome(provider, request)
                         }
