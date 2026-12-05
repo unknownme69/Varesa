@@ -1102,7 +1102,7 @@ private fun AnimeDetailDialog(
             var offsetX by remember(anime.id) { mutableStateOf(0f) }
             var offsetY by remember(anime.id) { mutableStateOf(0f) }
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-                val imageUrl = displayable.firstOrNull { it.kind == MediaKind.COVER || it.kind == MediaKind.POSTER }?.mediaUrl.value
+                val imageUrl = displayable.firstOrNull { it.kind == MediaKind.COVER || it.kind == MediaKind.POSTER }?.mediaUrl?.value
                     ?: anime.coverUrl.ifBlank { anime.imageUrl }
                 AsyncImage(
                     model = ImageRequest.Builder(context).data(imageUrl).crossfade(true).build(),
@@ -1136,7 +1136,7 @@ private fun AnimeDetailDialog(
             ) {
                 Column(Modifier.fillMaxSize()) {
                     Box {
-                        val primaryUrl = displayable.firstOrNull { it.kind == MediaKind.COVER || it.kind == MediaKind.POSTER }?.mediaUrl.value
+                        val primaryUrl = displayable.firstOrNull { it.kind == MediaKind.COVER || it.kind == MediaKind.POSTER }?.mediaUrl?.value
                             ?: anime.coverUrl.ifBlank { anime.imageUrl }
                         AsyncImage(
                             model = ImageRequest.Builder(context).data(primaryUrl).crossfade(true).build(),
@@ -1179,7 +1179,6 @@ private fun AnimeDetailDialog(
                             displayable.forEach { asset ->
                                 AssetPresentation(
                                     asset = asset,
-                                    context = context,
                                     text = MaterialTheme.colorScheme.onSurface,
                                     muted = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1229,7 +1228,7 @@ private fun AssetPresentation(
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                asset.kind.name.replace('_', ' ').titlecase(),
+                asset.kind.name.replace('_', ' ').capitalize(),
                 color = VaresaViolet,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -1244,18 +1243,19 @@ private fun AssetPresentation(
         }
         asset.attribution.let { attr ->
             val parts = buildList<String>() {
-                if (attr.creator.isNotBlank()) add("Creator: ${attr.creator}")
-                if (attr.credit.isNotBlank()) add("Credit: ${attr.credit}")
-                if (attr.sourceName.isNotBlank()) add("Source: ${attr.sourceName}")
+                if (attr.creator?.isNotBlank() == true) add("Creator: ${attr.creator}")
+                if (attr.credit?.isNotBlank() == true) add("Credit: ${attr.credit}")
+                if (attr.sourceName?.isNotBlank() == true) add("Source: ${attr.sourceName}")
             }
             if (parts.isNotEmpty()) {
                 Text(parts.joinToString(" · "), color = muted, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
             }
         }
         asset.license.let { lic ->
-            if (lic.name.isNotBlank()) {
+            if (lic.name?.isNotBlank() == true) {
+                val urlPart = if (lic.url != null) " · ${lic.url.value}" else ""
                 Text(
-                    "Licence: ${lic.name}" + (lic.url != null ? " · ${lic.url.value}" : ""),
+                    "Licence: ${lic.name}$urlPart",
                     color = VaresaViolet,
                     fontSize = 11.sp,
                     modifier = Modifier.padding(top = 2.dp)
