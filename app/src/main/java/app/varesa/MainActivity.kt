@@ -101,6 +101,7 @@ private enum class AppTab(val title: String, val symbol: String) {
     Gallery("Gallery", "▧"),
     Videos("Videos", "▷"),
     Saved("Saved", "♡"),
+    Characters("Characters", "✦"),
     Settings("Settings", "⚙")
 }
 
@@ -173,6 +174,18 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
     var galleryLoadedOffset by remember { mutableIntStateOf(-1) }
     var galleryLoadedRefresh by remember { mutableIntStateOf(-1) }
     var galleryLoadedRetry by remember { mutableIntStateOf(-1) }
+
+    var characterItems by remember { mutableStateOf(emptyList<CharacterItem>()) }
+    var characterLoading by remember { mutableStateOf(false) }
+    var characterError by remember { mutableStateOf<String?>(null) }
+    var characterSearch by rememberSaveable { mutableStateOf("") }
+    var characterOffset by remember { mutableIntStateOf(0) }
+
+    // Commons-only repository for character discovery: Kitsu does not serve
+    // characters, so querying it here would mix anime into the character feed.
+    val characterRepository = remember {
+        DiscoveryRepository().apply { registerProvider(WikimediaCommonsContentProvider()) }
+    }
 
     LaunchedEffect(widgetNavigationRequest) {
         if (widgetNavigationRequest > 0) selectedTab = AppTab.Saved.name
@@ -333,6 +346,40 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
         }
     }
 
+    LaunchedEffect(characterRefresh, characterSearch, characterOffset) {
+        if (selectedTab != AppTab.Characters.name) return@LaunchedEffect
+        characterLoading = true
+        characterError = null
+        try {
+            val now = System.currentTimeMillis()
+            val request = DiscoveryRequest(
+                operation = DiscoveryOperation.DISCOVER,
+                query = characterSearch.takeIf { it.isNotBlank() } ?: "genshin",
+                entityKinds = setOf(ContentEntityKind.GENSHIN_CHARACTER),
+                pageSizeHint = 20,
+                filters = emptyMap()
+            )
+            val result = characterRepository.fetch(request)
+            // Review Commons assets from verifiable source metadata before display.
+            result.assets
+                .filter { it.id.providerId == ProviderId("commons") }
+                .forEach { asset -> rightsService.reviewFromSourceMetadata(asset, now) }
+            val entities = result.entities.filter { it.kind == ContentEntityKind.GENSHIN_CHARACTER }
+            val byEntity = result.assets.groupBy { it.entityIds.firstOrNull() }
+            val items = entities.map { entity ->
+                CharacterItem(entity, byEntity[entity.id] ?: emptyList())
+            }
+            characterItems = if (characterOffset == 0) items else characterItems + items
+            characterError = if (result.errors.isNotEmpty()) result.errors.values.first().message else null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            characterError = error.message ?: "Could not load characters."
+        } finally {
+            characterLoading = false
+        }
+    }
+
     val selected = AppTab.values().firstOrNull { it.name == selectedTab } ?: AppTab.Discover
     val isDark = VaresaTheme.isDarkMode(context, appearanceMode)
     val background = if (isDark) Night else Day
@@ -470,6 +517,19 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                     text = text,
                     muted = muted,
                     panel = panel
+                )
+                AppTab.Characters -> CharactersPage(
+                    search = characterSearch,
+                    onSearch = { characterSearch = it; characterOffset = 0 },
+                    items = characterItems,
+                    loading = characterLoading,
+                    error = characterError,
+                    onRefresh = { characterRefresh++ },
+                    onLoadMore = { characterOffset = it },
+                    rightsService = rightsService,
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    text = text,
+                    muted = muted
                 )
                 AppTab.Settings -> SettingsPage(
                     appearanceMode = appearanceMode,
@@ -988,6 +1048,108 @@ private fun SavedPage(
             }
         }
         item { Text("Favourites and collections are stored on this device.", color = muted, fontSize = 11.sp) }
+    }
+}
+
+/** A Genshin character entity together with its rights-reviewed media assets. */
+private data class CharacterItem(val entity: ContentEntity, val assets: List<MediaAsset>)
+
+@Composable
+private fun CharactersPage(
+    search: String,
+    onSearch: (String) -> Unit,
+    items: List<CharacterItem>,
+    loading: Boolean,
+    error: String?,
+    onRefresh: () -> Unit,
+    onLoadMore: (Int) -> Unit,
+    rightsService: MediaRightsService,
+    modifier: Modifier,
+    text: Color,
+    muted: Color
+) {
+    val now = System.currentTimeMillis()
+    Column(modifier.padding(horizontal = 16.dp, vertical = 22.dp).imePadding().verticalScroll(rememberScrollState())) {
+        PageTitle("Characters", "Genshin characters from Wikimedia Commons", text, muted)
+        OutlinedTextField(
+            value = search,
+            onValueChange = onSearch,
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Search characters...") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { /* debounced by LaunchedEffect */ }),
+            trailingIcon = {
+                if (search.isNotBlank()) TextButton(onClick = { onSearch("") }) { Text("Clear") }
+            }
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("GENSHIN CHARACTERS", color = VaresaViolet, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onRefresh) { Text("Refresh") }
+        }
+        if (error != null && items.isEmpty()) {
+            ErrorCard(error, MaterialTheme.colorScheme.surface, text, muted, onRefresh)
+        }
+        when {
+            loading && items.isEmpty() -> LoadingMessage("Loading characters...", muted)
+            error != null && items.isEmpty() -> ErrorCard(error, MaterialTheme.colorScheme.surface, text, muted, onRefresh)
+            items.isEmpty() -> EmptyMessage("No characters found. Try searching for a character name.", muted)
+            else -> LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(items, key = { it.entity.id.value }) { character ->
+                    val displayable = rightsService.assetsPermittedForDisplay(character.assets, now)
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable { /* open character detail */ },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Column(Modifier.fillMaxWidth()) {
+                            if (displayable.isNotEmpty()) {
+                                val primary = displayable.first()
+                                AnimeArtwork(
+                                    url = primary.mediaUrl.value,
+                                    description = "${character.entity.display.title} artwork",
+                                    modifier = Modifier.fillMaxWidth().height(160.dp),
+                                    contentScale = ContentScale.Crop
+                                )
+                                primary.attribution.let { attr ->
+                                    if (attr.creator != null || attr.credit != null || attr.sourceName != null) {
+                                        Text(
+                                            buildString {
+                                                append("by ")
+                                                append(attr.creator ?: attr.sourceName ?: "unknown")
+                                            },
+                                            color = muted,
+                                            fontSize = 9.sp,
+                                            modifier = Modifier.padding(top = 2.dp, start = 8.dp, end = 8.dp),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                primary.license.let { lic ->
+                                    if (lic.name != null) {
+                                        Text(lic.name, color = VaresaViolet, fontSize = 9.sp, modifier = Modifier.padding(top = 1.dp, start = 8.dp, end = 8.dp), maxLines = 1)
+                                    }
+                                }
+                            } else {
+                                Box(Modifier.fillMaxWidth().height(160.dp).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                                    Text("Rights pending", color = muted, fontSize = 10.sp)
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(character.entity.display.title, Modifier.weight(1f).padding(vertical = 8.dp, horizontal = 8.dp), color = text, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
