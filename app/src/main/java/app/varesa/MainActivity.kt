@@ -163,6 +163,7 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
     var collectionDialogAnime by remember { mutableStateOf<Anime?>(null) }
     var showCreateCollection by remember { mutableStateOf(false) }
     var viewingAnime by remember { mutableStateOf<Anime?>(null) }
+    var viewingCharacter by remember { mutableStateOf<CharacterItem?>(null) }
     var viewingImageOnly by remember { mutableStateOf(false) }
     val downloadScope = rememberCoroutineScope()
     var downloadTargetId by remember { mutableStateOf<String?>(null) }
@@ -320,6 +321,17 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
             )
             val result = discoveryRepository.fetch(request)
             val nowRights = System.currentTimeMillis()
+            // Review Commons assets from verifiable source metadata before they are cached
+            // or displayed. This mirrors the Discover and Character loading paths: Commons
+            // assets are approved only when their actual licence and required attribution
+            // can be verified; they stay default-denied otherwise. Without this step every
+            // Commons asset in the Gallery remained unreviewed and showed "Rights pending".
+            val commonsProviderId = ProviderId("commons")
+            result.assets
+                .filter { it.id.providerId == commonsProviderId }
+                .forEach { asset ->
+                    rightsService.reviewFromSourceMetadata(asset, nowRights)
+                }
             val reviewableAssets = result.assets.filter { it.entityIds.any { id ->
                 result.entities.any { it.id == id }
             } }
@@ -538,6 +550,7 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                     error = characterError,
                     onRefresh = { characterRefresh++ },
                     onLoadMore = { characterOffset = it },
+                    onOpenCharacter = { viewingCharacter = it },
                     rightsService = rightsService,
                     modifier = Modifier.fillMaxSize().padding(padding),
                     text = text,
@@ -609,6 +622,16 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                 },
                 downloadState = if (isThisAnime) downloadState else null,
                 rightsService = rightsService
+            )
+        }
+
+        viewingCharacter?.let { character ->
+            CharacterDetailDialog(
+                character = character,
+                onDismiss = { viewingCharacter = null },
+                rightsService = rightsService,
+                text = text,
+                muted = muted
             )
         }
 
@@ -1093,6 +1116,7 @@ private fun CharactersPage(
     error: String?,
     onRefresh: () -> Unit,
     onLoadMore: (Int) -> Unit,
+    onOpenCharacter: (CharacterItem) -> Unit,
     rightsService: MediaRightsService,
     modifier: Modifier,
     text: Color,
@@ -1136,7 +1160,7 @@ private fun CharactersPage(
                 items(items, key = { it.entity.id.value }) { character ->
                     val displayable = rightsService.assetsPermittedForDisplay(character.assets, now)
                     Card(
-                        modifier = Modifier.fillMaxWidth().clickable { /* open character detail */ },
+                        modifier = Modifier.fillMaxWidth().clickable { onOpenCharacter(character) },
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                     ) {
@@ -1520,6 +1544,107 @@ private fun AnimeDetailDialog(
     }
 }
 
+/** Detail sheet for a Genshin character discovered via Wikimedia Commons. */
+@Composable
+private fun CharacterDetailDialog(
+    character: CharacterItem,
+    onDismiss: () -> Unit,
+    rightsService: MediaRightsService,
+    text: Color,
+    muted: Color
+) {
+    val context = LocalContext.current
+    val now = System.currentTimeMillis()
+    val entity = character.entity
+    val displayable = rightsService.assetsPermittedForDisplay(character.assets, now)
+    val primary = displayable.firstOrNull()
+    val additional = displayable.drop(1)
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Box(
+                Modifier.fillMaxWidth().height(260.dp).background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                if (primary != null) {
+                    AnimeArtwork(
+                        url = primary.mediaUrl.value,
+                        description = "${entity.display.title} artwork",
+                        modifier = Modifier.fillMaxWidth().fillMaxHeight().clip(RoundedCornerShape(20.dp)),
+                        contentScale = ContentScale.Crop
+                    )
+                } else {
+                    Text("No artwork available", color = muted, fontSize = 12.sp)
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                    Text("Close")
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(entity.display.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text("Genshin character · Wikimedia Commons", color = muted, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
+            primary?.attribution?.let { attr ->
+                val parts = buildList<String>() {
+                    if (attr.creator?.isNotBlank() == true) add("Creator: ${attr.creator}")
+                    if (attr.credit?.isNotBlank() == true) add("Credit: ${attr.credit}")
+                    if (attr.sourceName?.isNotBlank() == true) add("Source: ${attr.sourceName}")
+                }
+                if (parts.isNotEmpty()) {
+                    Text(parts.joinToString(" · "), color = muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+                }
+            }
+            primary?.license?.let { lic ->
+                if (lic.name?.isNotBlank() == true) {
+                    Text(
+                        "Licence: ${humanReadableLicence(lic.name)}${lic.url?.let { " · $it" } ?: ""}",
+                        color = VaresaViolet,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+            }
+            if (additional.isNotEmpty()) {
+                Spacer(Modifier.height(14.dp))
+                Text("MORE ARTWORK", color = VaresaViolet, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    additional.forEach { asset ->
+                        Column(Modifier.width(110.dp)) {
+                            AnimeArtwork(
+                                url = asset.mediaUrl.value,
+                                description = "${entity.display.title} ${asset.kind.name.lowercase()}",
+                                modifier = Modifier.width(110.dp).height(72.dp).clip(RoundedCornerShape(12.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                            Text(asset.kind.name.replace('_', ' ').capitalize(), color = muted, fontSize = 10.sp, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            primary?.canonicalSourceUrl?.let { sourceUrl ->
+                TextButton(
+                    onClick = { openUrl(context, sourceUrl.value) },
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp, bottom = 4.dp)
+                ) {
+                    Text("View source on Wikimedia Commons")
+                }
+            }
+            Text(
+                "Artwork is community-uploaded to Wikimedia Commons and is not official HoYoverse artwork. " +
+                    "Rights are verified per image before display.",
+                color = muted,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
+                lineHeight = 16.sp,
+                maxLines = 3
+            )
+        }
+    }
+}
+
 @Composable
 private fun AssetPresentation(
     asset: MediaAsset,
@@ -1651,6 +1776,22 @@ private fun launchExternal(context: Context, uri: Uri) {
 
 /** Page size hint mapped to each provider's native max page size (Kitsu caps at 20). */
 private fun catalogSortPageSize(sort: String): Int = 20
+
+/** Converts a Commons-style licence short name into a human-readable label. */
+private fun humanReadableLicence(name: String?): String {
+    val lower = (name ?: "").lowercase()
+    return when {
+        lower.contains("cc0") -> "CC0 (Public Domain Dedication)"
+        lower.contains("cc by-sa") -> "Creative Commons Attribution-ShareAlike"
+        lower.contains("cc by-nd") -> "Creative Commons Attribution-NoDerivatives"
+        lower.contains("cc by-nc-nd") -> "Creative Commons Attribution-NonCommercial-NoDerivatives"
+        lower.contains("cc by-nc-sa") -> "Creative Commons Attribution-NonCommercial-ShareAlike"
+        lower.contains("cc by-nc") -> "Creative Commons Attribution-NonCommercial"
+        lower.contains("cc by") -> "Creative Commons Attribution"
+        lower.contains("public domain") -> "Public Domain"
+        else -> name ?: "Unspecified licence"
+    }
+}
 
 /** Download status for offline artwork. */
 sealed interface DownloadState {
