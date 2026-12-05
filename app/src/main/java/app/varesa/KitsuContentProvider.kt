@@ -12,7 +12,7 @@ import java.io.IOException
  * parsing, retry policy, Retry-After handling and request deduplication. It does not open a
  * second HTTP path and preserves every existing legacy KitsuRepository method and behaviour.
  */
-class KitsuContentProvider(
+class KitsuContentProvider internal constructor(
     private val httpClient: KitsuHttpClient = KitsuRepository.UrlConnectionKitsuClient,
     private val waitBeforeRetry: suspend (Long) -> Unit = { delay(it) }
 ) : ContentProvider {
