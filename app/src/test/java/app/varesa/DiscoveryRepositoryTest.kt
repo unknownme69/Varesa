@@ -158,6 +158,31 @@ class DiscoveryRepositoryTest {
     }
 
     @Test
+    fun trendingPopularSortIsPassedThroughToAllProviders() = runBlocking {
+        val kitsu = RecordingProvider(KITSU_PROVIDER, pageOfKitsu("1", "2"))
+        val commons = RecordingProvider(ProviderIdentity(ProviderId("commons"), "commons"), pageOfCommons("a"))
+
+        val repo = DiscoveryRepository(Dispatchers.Unconfined)
+        repo.registerProvider(kitsu)
+        repo.registerProvider(commons)
+
+        // Trending/popular discovery uses the popularityRank sort filter.
+        val result = repo.fetch(
+            DiscoveryRequest(
+                DiscoveryOperation.DISCOVER,
+                query = "",
+                filters = mapOf("sort" to "popularityRank")
+            )
+        )
+
+        assertEquals(3, result.entities.size)
+        assertTrue(result.errors.isEmpty())
+        // Both providers received the trending sort filter.
+        assertEquals(listOf("popularityRank"), kitsu.calls.map { it.filters["sort"] })
+        assertEquals(listOf("popularityRank"), commons.calls.map { it.filters["sort"] })
+    }
+
+    @Test
     fun concurrentIdenticalRequestsAreDeduplicated() = runBlocking {
         val provider = RecordingProvider(KITSU_PROVIDER, pageOfKitsu("1"), delayMillis = 50)
         val repo = DiscoveryRepository(Dispatchers.Default)
