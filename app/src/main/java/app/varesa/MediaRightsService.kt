@@ -57,18 +57,20 @@ class MediaRightsService(
         nowEpochMillis: Long = System.currentTimeMillis()
     ): Boolean {
         // A review requires a canonical source page and attribution to be auditable.
+        // null attribution fields are treated as blank (missing).
         if (asset.canonicalSourceUrl.value.isBlank()) return false
-        if (asset.attribution.creator?.isBlank() == true
-            && asset.attribution.credit?.isBlank() == true
-            && asset.attribution.sourceName?.isBlank() == true
+        if ((asset.attribution.creator?.isBlank() ?: true)
+            && (asset.attribution.credit?.isBlank() ?: true)
+            && (asset.attribution.sourceName?.isBlank() ?: true)
         ) {
             return false
         }
         val licenceName = (asset.license.name ?: "").lowercase()
         val uses = permittedUsesForLicence(licenceName) ?: return false
+        val displayLicence = asset.license.name.ifBlank { "unspecified" }
         val evidence = buildString {
             append("Rights reviewed from source metadata. ")
-            append("Licence: ${licenceName.ifBlank { "unspecified" }}. ")
+            append("Licence: ${displayLicence}. ")
             asset.license.url?.let { append("Licence URL: ${it.value}. ") }
             append("Attribution: ${asset.attribution.creator ?: asset.attribution.credit ?: asset.attribution.sourceName ?: "unknown"}. ")
             append("Source page: ${asset.canonicalSourceUrl.value}.")
