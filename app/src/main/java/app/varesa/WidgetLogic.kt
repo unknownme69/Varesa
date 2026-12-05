@@ -231,43 +231,43 @@ internal fun shouldDeferWidgetDiscovery(
 internal fun widgetMediaForAnime(items: List<Anime>): List<WidgetMedia> = buildList {
     items.forEach { anime ->
         val sourceUrl = anime.canonicalUrl
-        if (sourceUrl.isBlank()) continue@forEach
-
-        // Poster artwork.
-        anime.imageUrl.takeIf { it.isNotBlank() }?.let { poster ->
-            add(
-                WidgetMedia(
-                    identity = "${anime.id}:poster",
-                    animeId = anime.id,
-                    imageUrl = poster,
-                    sourceUrl = sourceUrl,
-                    kind = WidgetMediaKind.ARTWORK
+        if (sourceUrl.isNotBlank()) {
+            // Poster artwork.
+            anime.imageUrl.takeIf { it.isNotBlank() }?.let { poster ->
+                add(
+                    WidgetMedia(
+                        identity = "${anime.id}:poster",
+                        animeId = anime.id,
+                        imageUrl = poster,
+                        sourceUrl = sourceUrl,
+                        kind = WidgetMediaKind.ARTWORK
+                    )
                 )
-            )
-        }
-        // Cover artwork, only when it is a distinct image from the poster (no fabricated duplicates).
-        anime.coverUrl.takeIf { it.isNotBlank() && it != anime.imageUrl }?.let { cover ->
-            add(
-                WidgetMedia(
-                    identity = "${anime.id}:cover",
-                    animeId = anime.id,
-                    imageUrl = cover,
-                    sourceUrl = sourceUrl,
-                    kind = WidgetMediaKind.ARTWORK
+            }
+            // Cover artwork, only when it is a distinct image from the poster (no fabricated duplicates).
+            anime.coverUrl.takeIf { it.isNotBlank() && it != anime.imageUrl }?.let { cover ->
+                add(
+                    WidgetMedia(
+                        identity = "${anime.id}:cover",
+                        animeId = anime.id,
+                        imageUrl = cover,
+                        sourceUrl = sourceUrl,
+                        kind = WidgetMediaKind.ARTWORK
+                    )
                 )
-            )
-        }
-        // Video thumbnail artwork.
-        anime.videoId.takeIf { it.isNotBlank() }?.let { videoId ->
-            add(
-                WidgetMedia(
-                    identity = "${anime.id}:video:$videoId",
-                    animeId = anime.id,
-                    imageUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
-                    sourceUrl = "https://www.youtube.com/watch?v=$videoId",
-                    kind = WidgetMediaKind.VIDEO
+            }
+            // Video thumbnail artwork.
+            anime.videoId.takeIf { it.isNotBlank() }?.let { videoId ->
+                add(
+                    WidgetMedia(
+                        identity = "${anime.id}:video:$videoId",
+                        animeId = anime.id,
+                        imageUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+                        sourceUrl = "https://www.youtube.com/watch?v=$videoId",
+                        kind = WidgetMediaKind.VIDEO
+                    )
                 )
-            )
+            }
         }
     }
 }
