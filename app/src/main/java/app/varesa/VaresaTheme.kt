@@ -49,7 +49,7 @@ object VaresaTheme {
     fun colorScheme(context: Context, appearanceMode: String, accentColor: String?): ColorScheme {
         val dark = isDarkMode(context, appearanceMode)
         return when {
-            accentColor.isNotNull() -> manualAccentScheme(dark, accentColor!!)
+            accentColor != null -> manualAccentScheme(dark, accentColor!!)
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> dynamicScheme(context, dark)
             else -> defaultScheme(dark)
         }

@@ -371,7 +371,7 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
             }
         ) { padding ->
             // Subtle crossfade when the user switches navigation tabs.
-            AnimatedVisibility(enter = fadeIn(), exit = fadeOut()) {
+            AnimatedVisibility(visible = true, enter = fadeIn(), exit = fadeOut()) {
                 when (selected) {
                     AppTab.Discover -> DiscoverPage(
                     search = search,
