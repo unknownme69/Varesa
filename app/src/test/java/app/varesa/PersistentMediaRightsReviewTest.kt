@@ -179,8 +179,8 @@ class PersistentMediaRightsReviewTest {
         // Evidence is stored with the decision and round-trips through storage.
         val evidence = review.reviewAsset(asset).permissions.evidence
         assertNotNull(evidence)
-        assertTrue(evidence.contains("CC BY 4.0"))
-        assertTrue(evidence.contains("https://commons.wikimedia.org/wiki/File:Example.jpg"))
+        assertTrue(evidence!!.contains("CC BY 4.0"))
+        assertTrue(evidence!!.contains("https://commons.wikimedia.org/wiki/File:Example.jpg"))
         val storageReview = MediaRightsReview(InMemoryMediaRightsStorage())
         storageReview.review(
             asset.id,
@@ -190,7 +190,7 @@ class PersistentMediaRightsReviewTest {
                 evidence = evidence
             )
         )
-        assertTrue(storageReview.reviewAsset(asset).permissions.evidence.contains("CC BY 4.0"))
+        assertTrue(storageReview.reviewAsset(asset).permissions.evidence?.contains("CC BY 4.0") == true)
     }
 
     @Test

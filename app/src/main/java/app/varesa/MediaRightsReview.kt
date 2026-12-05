@@ -22,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
  * example the shared `varesa_media_rights` preferences file) gives the app and
  * the background worker a single auditable rights source.
  */
-class MediaRightsReview private constructor(
+class MediaRightsReview(
     private val storage: MediaRightsStorage
 ) {
 
