@@ -54,7 +54,7 @@ object VaresaDownloads {
             for (item in stored.split(",")) {
                 if (item.isBlank()) continue
                 val parts = item.split(":", limit = 2)
-                if (parts.size == 2)
+                if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank())
                     add(ProviderQualifiedId(ProviderId(parts[0]), parts[1]))
             }
         }
