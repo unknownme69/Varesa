@@ -163,16 +163,10 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
     var showCreateCollection by remember { mutableStateOf(false) }
     var viewingAnime by remember { mutableStateOf<Anime?>(null) }
     var viewingImageOnly by remember { mutableStateOf(false) }
-    var downloadScope by remember { rememberCoroutineScope() }
-    var downloadTargetId by remember { mutableStateOf<Int?>(null) }
+    val downloadScope = remember { rememberCoroutineScope() }
+    var downloadTargetId by remember { mutableStateOf<String?>(null) }
     var downloadState by remember { mutableStateOf<DownloadState?>(null) }
 
-    private sealed interface DownloadState {
-        object Idle : DownloadState
-        object Loading : DownloadState
-        object Success : DownloadState
-        data class Failure(val message: String) : DownloadState
-    }
     var refreshKey by remember { mutableIntStateOf(0) }
     var catalogRetryKey by remember { mutableIntStateOf(0) }
     var catalogOffset by remember { mutableIntStateOf(0) }
@@ -1656,3 +1650,11 @@ private fun launchExternal(context: Context, uri: Uri) {
 
 /** Page size hint mapped to each provider's native max page size (Kitsu caps at 20). */
 private fun catalogSortPageSize(sort: String): Int = 20
+
+/** Download status for offline artwork. */
+sealed interface DownloadState {
+    object Idle : DownloadState
+    object Loading : DownloadState
+    object Success : DownloadState
+    data class Failure(val message: String) : DownloadState
+}
