@@ -65,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -162,6 +163,16 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
     var showCreateCollection by remember { mutableStateOf(false) }
     var viewingAnime by remember { mutableStateOf<Anime?>(null) }
     var viewingImageOnly by remember { mutableStateOf(false) }
+    var downloadScope by remember { rememberCoroutineScope() }
+    var downloadTargetId by remember { mutableStateOf<Int?>(null) }
+    var downloadState by remember { mutableStateOf<DownloadState?>(null) }
+
+    private sealed interface DownloadState {
+        object Idle : DownloadState
+        object Loading : DownloadState
+        object Success : DownloadState
+        data class Failure(val message: String) : DownloadState
+    }
     var refreshKey by remember { mutableIntStateOf(0) }
     var catalogRetryKey by remember { mutableIntStateOf(0) }
     var catalogOffset by remember { mutableIntStateOf(0) }
@@ -572,6 +583,7 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
         }
 
         viewingAnime?.let { anime ->
+            val isThisAnime = downloadTargetId == anime.id
             AnimeDetailDialog(
                 anime = anime,
                 imageOnly = viewingImageOnly,
@@ -584,6 +596,23 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                     WidgetUpdater.update(context, savedAnime)
                 },
                 onAddToCollection = { collectionDialogAnime = anime },
+                onDownload = {
+                    downloadTargetId = anime.id
+                    downloadState = DownloadState.Loading
+                    downloadScope.launch {
+                        val now = System.currentTimeMillis()
+                        val primary = anime.toNormalizedRecord().assets
+                            .firstOrNull { it.kind == MediaKind.COVER || it.kind == MediaKind.POSTER }
+                        val ok = if (primary != null) {
+                            VaresaDownloads.downloadArtwork(context, primary, now, rightsService)
+                        } else {
+                            false
+                        }
+                        downloadState = if (ok) DownloadState.Success else DownloadState.Failure("No downloadable artwork for this title.")
+                        downloadTargetId = null
+                    }
+                },
+                downloadState = if (isThisAnime) downloadState else null,
                 rightsService = rightsService
             )
         }
@@ -1352,6 +1381,8 @@ private fun AnimeDetailDialog(
     isSaved: Boolean,
     onToggleSaved: () -> Unit,
     onAddToCollection: () -> Unit,
+    onDownload: () -> Unit,
+    downloadState: DownloadState?,
     rightsService: MediaRightsService
 ) {
     val context = LocalContext.current
@@ -1476,6 +1507,16 @@ private fun AnimeDetailDialog(
                     ) {
                         TextButton(onClick = onToggleSaved) { Text(if (isSaved) "♥ Favourited" else "♡ Favourite") }
                         TextButton(onClick = onAddToCollection) { Text("＋ Collection") }
+                        TextButton(
+                            onClick = onDownload,
+                            enabled = downloadState == null || downloadState == DownloadState.Idle || downloadState == DownloadState.Success
+                        ) {
+                            when (downloadState) {
+                                DownloadState.Loading -> Text("⬇ Downloading…")
+                                DownloadState.Success -> Text("⬇ Downloaded")
+                                else -> Text("⬇ Download")
+                            }
+                        }
                         TextButton(onClick = onOpenSource) { Text("Kitsu source") }
                     }
                 }
