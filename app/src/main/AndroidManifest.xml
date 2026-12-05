@@ -7,6 +7,7 @@
     <application
         android:name=".VaresaApplication"
         android:allowBackup="true"
+        android:fullBackupContent="@xml/varesa_backup_rules"
         android:label="Varesa"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:usesCleartextTraffic="false"
