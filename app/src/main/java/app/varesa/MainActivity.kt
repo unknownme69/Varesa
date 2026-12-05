@@ -178,6 +178,7 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
     var characterItems by remember { mutableStateOf(emptyList<CharacterItem>()) }
     var characterLoading by remember { mutableStateOf(false) }
     var characterError by remember { mutableStateOf<String?>(null) }
+    var characterRefresh by remember { mutableIntStateOf(0) }
     var characterSearch by rememberSaveable { mutableStateOf("") }
     var characterOffset by remember { mutableIntStateOf(0) }
 
