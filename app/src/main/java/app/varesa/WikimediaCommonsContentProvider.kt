@@ -226,11 +226,11 @@ class WikimediaCommonsContentProvider internal constructor(
         if (mediaUrl == null || sourceUrl == null) return null
 
         val ext = info.optJSONObject("extmetadata")
-        val licenceShort = ext?.optJSONObject("LicenseShortName")?.optString("value").takeIf { it.isNotBlank() }
-        val licenceUrl = ext?.optJSONObject("LicenseUrl")?.optString("value").takeIf { it.isNotBlank() }?.let { WebUrl.parseOrNull(it) }
-        val artist = ext?.optJSONObject("Artist")?.optString("value").takeIf { it.isNotBlank() }
-        val credit = ext?.optJSONObject("Credit")?.optString("value").takeIf { it.isNotBlank() }
-        val description = ext?.optJSONObject("ImageDescription")?.optString("value").takeIf { it.isNotBlank() }
+        val licenceShort = ext?.optJSONObject("LicenseShortName")?.optString("value")?.takeIf { it.isNotBlank() }
+        val licenceUrl = ext?.optJSONObject("LicenseUrl")?.optString("value")?.takeIf { it.isNotBlank() }?.let { WebUrl.parseOrNull(it) }
+        val artist = ext?.optJSONObject("Artist")?.optString("value")?.takeIf { it.isNotBlank() }
+        val credit = ext?.optJSONObject("Credit")?.optString("value")?.takeIf { it.isNotBlank() }
+        val description = ext?.optJSONObject("ImageDescription")?.optString("value")?.takeIf { it.isNotBlank() }
 
         val providerId = identity.id
         val remoteId = title
