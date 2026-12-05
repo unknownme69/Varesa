@@ -86,6 +86,59 @@ class DiscoveryRepositoryTest {
     }
 
     @Test
+    fun partialTitleMatchesAreNotAutomaticallyMerged() = runBlocking {
+        val kitsu = RecordingProvider(
+            KITSU_PROVIDER,
+            ProviderPage(
+                entities = listOf(
+                    ContentEntity(
+                        id = ContentEntityId("varesa:anime:kitsu:naruto"),
+                        kind = ContentEntityKind.ANIME,
+                        display = EntityDisplayMetadata(title = "Naruto"),
+                        externalIds = setOf(ProviderQualifiedId(ProviderId("kitsu"), "naruto"))
+                    )
+                ),
+                assets = emptyList(),
+                nextCursor = null,
+                freshness = ProviderFreshness(retrievedAtEpochMillis = System.currentTimeMillis())
+            )
+        )
+        val commons = RecordingProvider(
+            ProviderIdentity(ProviderId("commons"), "commons"),
+            ProviderPage(
+                entities = listOf(
+                    ContentEntity(
+                        id = ContentEntityId("varesa:anime:commons:shippuden"),
+                        kind = ContentEntityKind.ANIME,
+                        display = EntityDisplayMetadata(title = "Naruto Shippuden"),
+                        externalIds = setOf(ProviderQualifiedId(ProviderId("commons"), "c-shippuden"))
+                    )
+                ),
+                assets = emptyList(),
+                nextCursor = null,
+                freshness = ProviderFreshness(retrievedAtEpochMillis = System.currentTimeMillis())
+            )
+        )
+
+        val repo = DiscoveryRepository(Dispatchers.Unconfined)
+        repo.registerProvider(kitsu)
+        repo.registerProvider(commons)
+
+        val result = repo.fetch(DiscoveryRequest(DiscoveryOperation.DISCOVER))
+
+        // Partial title overlap is only a potential match; the two anime stay separate.
+        assertEquals(2, result.entities.size)
+        assertEquals(2, result.providerPages.size)
+        assertTrue(result.errors.isEmpty())
+        assertEquals(
+            setOf("varesa:anime:kitsu:naruto", "varesa:anime:commons:shippuden"),
+            result.entities.map { it.id.value }.toSet()
+        )
+        // Neither entity absorbs the other's external ID.
+        assertTrue(result.entities.all { it.externalIds.size == 1 })
+    }
+
+    @Test
     fun oneProviderErrorDoesNotEraseAnotherProvidersResults() = runBlocking {
         val failing = RecordingProvider(ProviderIdentity(ProviderId("failing"), "failing"), throwOnFetch = RuntimeException("down"))
         val ok = RecordingProvider(ProviderIdentity(ProviderId("ok"), "ok"), pageOfKitsu("9"))

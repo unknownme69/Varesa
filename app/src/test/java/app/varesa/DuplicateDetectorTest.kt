@@ -76,12 +76,24 @@ class DuplicateDetectorTest {
         val naruto = entity("1", kitsu, "k1", "Naruto")
         val narutoShippuden = entity("2", commons, "c1", "Naruto Shippuden")
 
-        val groups = DuplicateDetector().detectDuplicates(listOf(naruto, narutoShippuden))
+        // Partial title overlap is a potential match, not a confirmed duplicate.
+        val groups = DuplicateDetector().detectPotentialDuplicates(listOf(naruto, narutoShippuden))
 
         assertEquals(1, groups.size)
         val match = groups[0].matches[0]
+        assertEquals(commons, match.providerId)
+        assertEquals("c1", match.remoteId)
         assertTrue("Confidence should be > 0 and < 1 for partial overlap, got ${match.confidence}",
             match.confidence > 0f && match.confidence < 1f)
+    }
+
+    @Test
+    fun partialTitleOverlapIsNotAConfirmedDuplicate() {
+        val naruto = entity("1", kitsu, "k1", "Naruto")
+        val narutoShippuden = entity("2", commons, "c1", "Naruto Shippuden")
+
+        // Confirmed duplicates require an exact normalized title match.
+        assertTrue(DuplicateDetector().detectDuplicates(listOf(naruto, narutoShippuden)).isEmpty())
     }
 
     @Test
@@ -147,5 +159,83 @@ class DuplicateDetectorTest {
     @Test
     fun singleEntityReturnsNoGroups() {
         assertTrue(DuplicateDetector().detectDuplicates(listOf(entity("1", kitsu, "k1", "Naruto"))).isEmpty())
+    }
+
+    // ---- Potential duplicates ----
+
+    @Test
+    fun exactMatchesAreNotReportedAsPotentialDuplicates() {
+        val narutoKitsu = entity("1", kitsu, "k1", "Naruto")
+        val narutoCommons = entity("2", commons, "c1", "naruto")
+
+        assertTrue(DuplicateDetector().detectPotentialDuplicates(listOf(narutoKitsu, narutoCommons)).isEmpty())
+    }
+
+    @Test
+    fun potentialDuplicatePreservesProviderAndRemoteId() {
+        val naruto = entity("1", kitsu, "kitsu-42", "Naruto")
+        val shippuden = entity("2", commons, "commons-SS", "Naruto Shippuden")
+
+        val groups = DuplicateDetector().detectPotentialDuplicates(listOf(naruto, shippuden))
+
+        assertEquals(1, groups.size)
+        val match = groups[0].matches[0]
+        assertEquals(commons, match.providerId)
+        assertEquals("commons-SS", match.remoteId)
+        assertEquals(shippuden, match.entity)
+    }
+
+    @Test
+    fun differentEntityKindsAreNotMatchedAsPotentialDuplicates() {
+        val narutoAnime = entity("1", kitsu, "k1", "Naruto", kind = ContentEntityKind.ANIME)
+        val narutoCharacter = entity("2", commons, "c1", "Naruto Shippuden", kind = ContentEntityKind.GENSHIN_CHARACTER)
+
+        assertTrue(DuplicateDetector().detectPotentialDuplicates(listOf(narutoAnime, narutoCharacter)).isEmpty())
+    }
+
+    @Test
+    fun completelyDifferentTitlesHaveNoPotentialMatch() {
+        val naruto = entity("1", kitsu, "k1", "Naruto")
+        val genshin = entity("2", commons, "c1", "Genshin Impact")
+
+        assertTrue(DuplicateDetector().detectPotentialDuplicates(listOf(naruto, genshin)).isEmpty())
+    }
+
+    @Test
+    fun entityIsNotMatchedAgainstItself() {
+        val naruto = entity("1", kitsu, "k1", "Naruto Shippuden")
+
+        assertTrue(DuplicateDetector().detectPotentialDuplicates(listOf(naruto)).isEmpty())
+    }
+
+    @Test
+    fun potentialDuplicatesAreDeterministicForSameInputOrder() {
+        val entities = listOf(
+            entity("1", kitsu, "k1", "Naruto"),
+            entity("2", commons, "c1", "Naruto Shippuden"),
+            entity("3", kitsu, "k2", "One Piece"),
+            entity("4", commons, "c2", "One Piece Film")
+        )
+
+        val first = DuplicateDetector().detectPotentialDuplicates(entities)
+        val second = DuplicateDetector().detectPotentialDuplicates(entities)
+
+        assertEquals(first, second)
+    }
+
+    @Test
+    fun potentialDuplicatesConfidenceIsBelowOne() {
+        val naruto = entity("1", kitsu, "k1", "Naruto")
+        val shippuden = entity("2", commons, "c1", "Naruto Shippuden")
+
+        val groups = DuplicateDetector().detectPotentialDuplicates(listOf(naruto, shippuden))
+
+        assertEquals(1, groups.size)
+        groups.matches.forEach { match ->
+            assertTrue("Confidence must be below 1.0 for fuzzy candidates, got ${match.confidence}",
+                match.confidence < 1.0f)
+            assertTrue("Confidence must be above zero, got ${match.confidence}",
+                match.confidence > 0f)
+        }
     }
 }

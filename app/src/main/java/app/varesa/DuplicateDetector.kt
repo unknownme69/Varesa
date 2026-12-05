@@ -1,7 +1,5 @@
 package app.varesa
 
-import kotlin.math.min
-
 /**
  * Cross-provider duplicate detection for discovery entities.
  *
@@ -11,11 +9,18 @@ import kotlin.math.min
  * internal identifier, while [ContentEntity.externalIds] retain each provider's
  * original identifiers.
  *
- * This detector groups entities whose normalized titles match, retains every
- * provider's original IDs, and records the evidence and confidence for each proposed
- * match. It never merges, discards, or relabels entities; callers decide how to use
- * the groups (for example, to avoid showing the same title twice in a feed or to
- * let the user pick a preferred source).
+ * Two tiers of matching are provided:
+ *
+ * * [detectDuplicates] returns only confirmed duplicates: entities whose normalized
+ *   titles match exactly. These are the only matches that may be automatically
+ *   deduplicated and merged into a primary entity.
+ * * [detectPotentialDuplicates] returns lower-confidence cross-provider title
+ *   similarities (fuzzy matches) using the Dice token coefficient. These are never
+ *   automatically merged; they are surfaced for review only.
+ *
+ * Neither matcher merges, discards, or relabels entities; callers decide how to use
+ * the results. Matching is deterministic: given the same input order the output order
+ * is identical.
  */
 data class EntityMatch(
     /** The matched entity. */
@@ -42,13 +47,17 @@ data class DuplicateGroup(
 
 class DuplicateDetector {
 
+    /** Minimum Dice coefficient for a pair to be reported as a potential duplicate. */
+    private const val POTENTIAL_MATCH_THRESHOLD = 0.3f
+
     /**
-     * Detects potential duplicate entities across providers.
+     * Detects confirmed duplicate entities across providers.
      *
-     * Entities are grouped by their normalized display title. Within each group the
-     * first entity is the [primary]; every other entity becomes an [EntityMatch] with
-     * its provider and remote ID preserved. Matching is deterministic: given the same
-     * input order the output order is identical.
+     * Entities are grouped by their normalized display title. Only exact normalized-title
+     * matches are confirmed; these are the only matches that
+     * [DiscoveryRepository.deduplicateByTitle] may automatically deduplicate and merge
+     * into a primary entity. Original provider IDs, external IDs, entity kinds, and
+     * deterministic ordering are preserved.
      */
     fun detectDuplicates(entities: List<ContentEntity>): List<DuplicateGroup> {
         val byNormalizedTitle = entities.groupBy { normalizeTitle(it.display.title) }
@@ -56,17 +65,14 @@ class DuplicateDetector {
             .filter { it.value.size > 1 }
             .map { (normalizedTitle, members) ->
                 val primary = members.first()
-                val matches = members.drop(1).mapIndexed { index, entity ->
+                val matches = members.drop(1).map { entity ->
                     val externalId = entity.externalIds.firstOrNull()
-                    val providerId = externalId?.providerId ?: ProviderId("unknown")
-                    val remoteId = externalId?.remoteId ?: entity.id.value
-                    val confidence = matchConfidence(entity.display.title, primary.display.title)
                     EntityMatch(
                         entity = entity,
-                        providerId = providerId,
-                        remoteId = remoteId,
-                        confidence = confidence,
-                        evidence = "Normalized title '$normalizedTitle' matches '${entity.display.title}' ~ '${primary.display.title}'"
+                        providerId = externalId?.providerId ?: ProviderId("unknown"),
+                        remoteId = externalId?.remoteId ?: entity.id.value,
+                        confidence = 1.0f,
+                        evidence = "Exact normalized title: $normalizedTitle"
                     )
                 }
                 DuplicateGroup(
@@ -77,6 +83,70 @@ class DuplicateDetector {
             }
     }
 
+    /**
+     * Detects potential duplicate entities across providers.
+     *
+     * Identifies lower-confidence cross-provider title similarities using the Dice token
+     * coefficient without treating them as confirmed duplicates. Results never reach
+     * confidence 1.0, never match an entity against itself, and never match different
+     * [ContentEntityKind] values. Provider IDs and remote IDs are preserved.
+     */
+    fun detectPotentialDuplicates(entities: List<ContentEntity>): List<DuplicateGroup> {
+        val prepared = entities.map { entity ->
+            Prepared(
+                entity = entity,
+                normalizedTitle = normalizeTitle(entity.display.title),
+                providerId = externalProviderId(entity),
+                remoteId = externalRemoteId(entity)
+            )
+        }
+
+        return prepared.mapIndexed { index, primary ->
+            val matches = prepared.drop(index + 1).mapNotNull { candidate ->
+                if (primary.entity.id == candidate.entity.id) null
+                else if (primary.entity.kind != candidate.entity.kind) null
+                else if (primary.providerId == candidate.providerId) null
+                else {
+                    val score = diceCoefficient(primary.tokens, candidate.tokens)
+                    if (score >= POTENTIAL_MATCH_THRESHOLD && score < 1.0f) {
+                        EntityMatch(
+                            entity = candidate.entity,
+                            providerId = candidate.providerId,
+                            remoteId = candidate.remoteId,
+                            confidence = score,
+                            evidence = "Dice similarity ${"%.3f".format(score)} between '${primary.entity.display.title}' and '${candidate.entity.display.title}'"
+                        )
+                    } else null
+                }
+            }
+            if (matches.isNotEmpty()) {
+                DuplicateGroup(
+                    primary = primary.entity,
+                    matches = matches,
+                    reason = "Potential title similarity"
+                )
+            } else null
+        }.filterNotNull()
+    }
+
+    private data class Prepared(
+        val entity: ContentEntity,
+        val normalizedTitle: String,
+        val providerId: ProviderId,
+        val remoteId: String,
+        val tokens: Set<String> = tokenize(normalizedTitle)
+    )
+
+    private fun tokenize(title: String): Set<String> =
+        title.split(" ").filter { it.isNotBlank() }.toSet()
+
+    /** Dice token coefficient: 2 * intersection / (tokenCountA + tokenCountB). */
+    private fun diceCoefficient(tokensA: Set<String>, tokensB: Set<String>): Float {
+        if (tokensA.isEmpty() || tokensB.isEmpty()) return 0.0f
+        val intersection = tokensA.intersect(tokensB).size
+        return (2.0f * intersection) / (tokensA.size + tokensB.size)
+    }
+
     private fun normalizeTitle(title: String): String {
         return title
             .lowercase()
@@ -84,19 +154,9 @@ class DuplicateDetector {
             .trim()
     }
 
-    private fun matchConfidence(candidate: String, primary: String): Float {
-        val normalizedCandidate = normalizeTitle(candidate)
-        val normalizedPrimary = normalizeTitle(primary)
-        return if (normalizedCandidate == normalizedPrimary) 1.0f else similarityScore(normalizedCandidate, normalizedPrimary)
-    }
+    private fun externalProviderId(entity: ContentEntity): ProviderId =
+        entity.externalIds.firstOrNull()?.providerId ?: ProviderId("unknown")
 
-    /** Dice-style token overlap similarity, 0.0 to 1.0, used as a lower-confidence signal. */
-    private fun similarityScore(a: String, b: String): Float {
-        val tokensA = a.split(" ").filter { it.isNotBlank() }.toSet()
-        val tokensB = b.split(" ").filter { it.isNotBlank() }.toSet()
-        if (tokensA.isEmpty() || tokensB.isEmpty()) return 0.0f
-        val intersection = tokensA.intersect(tokensB).size
-        val union = tokensA.union(tokensB).size
-        return min(intersection / union.toFloat(), 0.9f) // below exact-match confidence
-    }
+    private fun externalRemoteId(entity: ContentEntity): String =
+        entity.externalIds.firstOrNull()?.remoteId ?: entity.id.value
 }
