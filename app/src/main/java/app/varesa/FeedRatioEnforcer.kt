@@ -132,7 +132,16 @@ class FeedRatioEnforcer {
             shortfallDescription!!.append("AI anime pool short by $missing. ")
         }
 
-        state.animeEmitted += externalToTake + aiToTake
+        // Fill any remaining anime slots with additional external candidates if available
+        // (when AI pool is insufficient but external pool has more items).
+        val remainingAnimeSlots = (targetAnime - externalToTake - aiToTake).coerceAtLeast(0)
+        val extraExternalToTake = remainingAnimeSlots.coerceAtMost(externalPool.size)
+        for (i in 0 until extraExternalToTake) {
+            selected.add(externalPool.removeAt(0))
+        }
+        state.externalAnimeEmitted += extraExternalToTake
+
+        state.animeEmitted += externalToTake + aiToTake + extraExternalToTake
 
         val isPartial = shortfallDescription != null || selected.size < slateSize
         return EnforcedFeed(
