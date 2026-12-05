@@ -170,27 +170,24 @@ class PersistentMediaRightsReviewTest {
             attribution = MediaAttribution(creator = "Creator", credit = "CC BY 4.0", sourceName = "Commons"),
             canonicalSourceUrl = WebUrl("https://commons.wikimedia.org/wiki/File:Example.jpg")
         )
-        assertTrue(service.reviewFromSourceMetadata(asset, now))
+        assertTrue("a complete Commons-style asset should be approved", service.reviewFromSourceMetadata(asset, now))
         assertEquals(1, review.reviewCount())
         assertTrue(review.permits(asset, MediaUse.REMOTE_DISPLAY, now))
         assertTrue(review.permits(asset, MediaUse.WIDGET_PERSISTENCE, now))
         assertTrue(review.permits(asset, MediaUse.OFFLINE_DOWNLOAD, now))
         assertFalse(review.permits(asset, MediaUse.REDISTRIBUTION, now))
-        // Evidence is stored with the decision and round-trips through storage.
+        // Evidence is stored with the decision.
         val evidence = review.reviewAsset(asset).permissions.evidence
         assertNotNull(evidence)
         assertTrue(evidence!!.contains("CC BY 4.0"))
         assertTrue(evidence!!.contains("https://commons.wikimedia.org/wiki/File:Example.jpg"))
+        // Evidence round-trips through a fresh review over the same storage.
         val storageReview = MediaRightsReview(InMemoryMediaRightsStorage())
         storageReview.review(
             asset.id,
-            MediaPermissions(
-                reviewStatus = RightsReviewStatus.VERIFIED,
-                permittedUses = setOf(MediaUse.REMOTE_DISPLAY, MediaUse.WIDGET_PERSISTENCE),
-                evidence = evidence
-            )
+            review.reviewAsset(asset).permissions
         )
-        assertTrue(storageReview.reviewAsset(asset).permissions.evidence?.contains("CC BY 4.0") == true)
+        assertTrue(storageReview.reviewAsset(asset).permissions.evidence!!.contains("CC BY 4.0"))
     }
 
     @Test
@@ -203,14 +200,14 @@ class PersistentMediaRightsReviewTest {
             attribution = MediaAttribution(creator = "Creator"),
             canonicalSourceUrl = WebUrl("https://commons.wikimedia.org/wiki/File:Example.jpg")
         )
-        assertFalse(service.reviewFromSourceMetadata(noLicence, now))
+        assertFalse("a licence is required", service.reviewFromSourceMetadata(noLicence, now))
 
         val noAttribution = posterAsset().copy(
             license = MediaLicense(name = "CC BY 4.0"),
             attribution = MediaAttribution(),
             canonicalSourceUrl = WebUrl("https://commons.wikimedia.org/wiki/File:Example.jpg")
         )
-        assertFalse(service.reviewFromSourceMetadata(noAttribution, now))
+        assertFalse("attribution is required", service.reviewFromSourceMetadata(noAttribution, now))
 
         assertEquals(0, review.reviewCount())
 
@@ -220,7 +217,7 @@ class PersistentMediaRightsReviewTest {
             attribution = MediaAttribution(creator = "Creator", credit = "CC BY 4.0", sourceName = "Commons"),
             canonicalSourceUrl = WebUrl("https://commons.wikimedia.org/wiki/File:Example.jpg")
         )
-        assertTrue(service.reviewFromSourceMetadata(complete, now))
+        assertTrue("a complete asset should be approved", service.reviewFromSourceMetadata(complete, now))
         assertEquals(1, review.reviewCount())
         assertTrue(review.permits(complete, MediaUse.REMOTE_DISPLAY, now))
         assertTrue(review.permits(complete, MediaUse.WIDGET_PERSISTENCE, now))
