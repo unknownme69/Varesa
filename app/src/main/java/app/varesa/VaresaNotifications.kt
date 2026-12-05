@@ -65,8 +65,7 @@ object VaresaNotifications {
                 .setContentTitle(context.getString(R.string.app_name))
                 .setContentText(context.getResources().getQuantityString(
                     R.plurals.fresh_discoveries, newItemCount, newItemCount))
-                .setSmallIcon(android.R.drawable.ic_info_space)
-                .setAutoCancel(true)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .build()
             manager.notify(NOTIFICATION_ID, notification)
         } catch (_: Exception) {
