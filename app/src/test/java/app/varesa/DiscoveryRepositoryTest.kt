@@ -2,6 +2,7 @@ package app.varesa
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
@@ -16,8 +17,8 @@ class DiscoveryRepositoryTest {
 
     @Test
     fun aggregatesSuccessfulPagesFromMultipleProviders() = runBlocking {
-        val kitsu = RecordingProvider(KITSU_PROVIDER.id, pageOfKitsu("1", "2"))
-        val commons = RecordingProvider(ProviderId("commons"), pageOfCommons("a"))
+        val kitsu = RecordingProvider(KITSU_PROVIDER, pageOfKitsu("1", "2"))
+        val commons = RecordingProvider(ProviderIdentity(ProviderId("commons"), "commons"), pageOfCommons("a"))
 
         val repo = DiscoveryRepository(Dispatchers.Unconfined)
         repo.registerProvider(kitsu)
@@ -33,8 +34,8 @@ class DiscoveryRepositoryTest {
 
     @Test
     fun oneProviderErrorDoesNotEraseAnotherProvidersResults() = runBlocking {
-        val failing = RecordingProvider(ProviderId("failing"), throwOnFetch = RuntimeException("down"))
-        val ok = RecordingProvider(ProviderId("ok"), pageOfKitsu("9"))
+        val failing = RecordingProvider(ProviderIdentity(ProviderId("failing"), "failing"), throwOnFetch = RuntimeException("down"))
+        val ok = RecordingProvider(ProviderIdentity(ProviderId("ok"), "ok"), pageOfKitsu("9"))
 
         val repo = DiscoveryRepository(Dispatchers.Unconfined)
         repo.registerProvider(failing)
@@ -52,7 +53,7 @@ class DiscoveryRepositoryTest {
 
     @Test
     fun concurrentIdenticalRequestsAreDeduplicated() = runBlocking {
-        val provider = RecordingProvider(KITSU_PROVIDER.id, pageOfKitsu("1"))
+        val provider = RecordingProvider(KITSU_PROVIDER, pageOfKitsu("1"))
         val repo = DiscoveryRepository(Dispatchers.Unconfined)
         repo.registerProvider(provider)
 
@@ -66,7 +67,7 @@ class DiscoveryRepositoryTest {
 
     @Test
     fun sequentialRequestsAreFetchedSeparately() = runBlocking {
-        val provider = RecordingProvider(KITSU_PROVIDER.id, pageOfKitsu("1"))
+        val provider = RecordingProvider(KITSU_PROVIDER, pageOfKitsu("1"))
         val repo = DiscoveryRepository(Dispatchers.Unconfined)
         repo.registerProvider(provider)
 
@@ -79,7 +80,7 @@ class DiscoveryRepositoryTest {
 
     @Test
     fun concurrentRequestsAreBounded() = runBlocking {
-        val provider = RecordingProvider(KITSU_PROVIDER.id, pageOfKitsu("1"), delayMillis = 50)
+        val provider = RecordingProvider(KITSU_PROVIDER, pageOfKitsu("1"), delayMillis = 50)
         val repo = DiscoveryRepository(Dispatchers.Unconfined, maxConcurrentRequests = 1)
         repo.registerProvider(provider)
 
@@ -95,7 +96,7 @@ class DiscoveryRepositoryTest {
     @Test
     fun perProviderRateLimitsArePreserved() = runBlocking {
         val provider = RecordingProvider(
-            KITSU_PROVIDER.id,
+            KITSU_PROVIDER,
             pageOfKitsu("1"),
             rateLimit = ProviderRateLimitMetadata(retryAfterMillis = 1_000L)
         )
@@ -143,8 +144,8 @@ class DiscoveryRepositoryTest {
     @Test
     fun requestCursorIsPassedThroughToEachProviderUnchanged() = runBlocking {
         val cursor = ProviderCursor.Offset(ProviderId("kitsu"), 20, 20)
-        val kitsu = RecordingProvider(KITSU_PROVIDER.id, pageOfKitsu("1"))
-        val commons = RecordingProvider(ProviderId("commons"), pageOfCommons("a"))
+        val kitsu = RecordingProvider(KITSU_PROVIDER, pageOfKitsu("1"))
+        val commons = RecordingProvider(ProviderIdentity(ProviderId("commons"), "commons"), pageOfCommons("a"))
         val repo = DiscoveryRepository(Dispatchers.Unconfined)
         repo.registerProvider(kitsu)
         repo.registerProvider(commons)
@@ -159,7 +160,7 @@ class DiscoveryRepositoryTest {
 
     @Test
     fun providerExceptionBecomesSourceScopedErrorPage() = runBlocking {
-        val provider = RecordingProvider(KITSU_PROVIDER.id, throwOnFetch = IllegalArgumentException("bad cursor"))
+        val provider = RecordingProvider(KITSU_PROVIDER, throwOnFetch = IllegalArgumentException("bad cursor"))
         val repo = DiscoveryRepository(Dispatchers.Unconfined)
         repo.registerProvider(provider)
 

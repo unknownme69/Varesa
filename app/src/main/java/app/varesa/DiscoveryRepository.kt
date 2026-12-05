@@ -30,8 +30,10 @@ class DiscoveryRepository private constructor(
         ConcurrentHashMap<String, CompletableDeferred<ProviderOutcome>>()
     private val semaphore = Semaphore(maxConcurrentRequests)
 
-    constructor(dispatcher: CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO) :
-        this(dispatcher, 4)
+    constructor(
+        dispatcher: CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO,
+        maxConcurrentRequests: Int = 4,
+    ) : this(dispatcher, maxConcurrentRequests)
 
     /** Registers a provider. Duplicate provider IDs replace the previous registration. */
     fun registerProvider(provider: ContentProvider) {
