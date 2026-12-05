@@ -588,7 +588,7 @@ class WidgetLogicTest {
                 )
             )
         }
-        val illustration = reviewedAsset("illustration", MediaKind.ILLUSTRATION, "https://commons.example/illustration.jpg")
+        val illustration = reviewedAsset("illustration", MediaKind.ILLUSTRATION, "https://commons.example/illustration.jpg", "commons")
         val videoLink = reviewedAsset("42", MediaKind.VIDEO_LINK, "https://www.youtube.com/watch?v=abc")
 
         val candidates = widgetMediaFromAssets(service.assetsPermittedForWidget(listOf(illustration, videoLink), now))
@@ -652,13 +652,13 @@ class WidgetLogicTest {
         )
     }
 
-    private fun reviewedAsset(id: String, kind: MediaKind, url: String): MediaAsset =
+    private fun reviewedAsset(id: String, kind: MediaKind, url: String, providerId: String = "kitsu"): MediaAsset =
         MediaAsset(
-            id = ProviderQualifiedId(ProviderId("kitsu"), "$id:${kind.name}"),
-            entityIds = setOf(ContentEntityId("varesa:anime:kitsu:$id")),
+            id = ProviderQualifiedId(ProviderId(providerId), "$id:${kind.name.lowercase()}"),
+            entityIds = setOf(ContentEntityId("varesa:anime:${providerId}:$id")),
             kind = kind,
             mediaUrl = WebUrl(url),
-            canonicalSourceUrl = WebUrl("https://kitsu.io/anime/$id"),
+            canonicalSourceUrl = WebUrl("https://${providerId}.io/anime/$id"),
             permissions = MediaPermissions(
                 reviewStatus = RightsReviewStatus.VERIFIED,
                 permittedUses = setOf(MediaUse.REMOTE_DISPLAY, MediaUse.WIDGET_PERSISTENCE)
@@ -666,13 +666,13 @@ class WidgetLogicTest {
             retrievedAtEpochMillis = 1_700_000_000_000L
         )
 
-    private fun unreviewedAsset(id: String, kind: MediaKind, url: String): MediaAsset =
+    private fun unreviewedAsset(id: String, kind: MediaKind, url: String, providerId: String = "kitsu"): MediaAsset =
         MediaAsset(
-            id = ProviderQualifiedId(ProviderId("kitsu"), "$id:${kind.name}"),
-            entityIds = setOf(ContentEntityId("varesa:anime:kitsu:$id")),
+            id = ProviderQualifiedId(ProviderId(providerId), "$id:${kind.name.lowercase()}"),
+            entityIds = setOf(ContentEntityId("varesa:anime:${providerId}:$id")),
             kind = kind,
             mediaUrl = WebUrl(url),
-            canonicalSourceUrl = WebUrl("https://kitsu.io/anime/$id"),
+            canonicalSourceUrl = WebUrl("https://${providerId}.io/anime/$id"),
             permissions = MediaPermissions(),
             retrievedAtEpochMillis = 1_700_000_000_000L
         )
