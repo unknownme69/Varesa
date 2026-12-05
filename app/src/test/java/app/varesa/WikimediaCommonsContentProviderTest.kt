@@ -13,7 +13,7 @@ import org.junit.Test
 
 class WikimediaCommonsContentProviderTest {
 
-    private const val PAGE_TITLE = "File:Anime Girl.svg"
+    private val PAGE_TITLE = "File:Anime Girl.svg"
 
     private val commonsBody = """
         {
@@ -285,10 +285,8 @@ class WikimediaCommonsContentProviderTest {
 
     @Test
     fun fetchCancellationPropagates() = runBlocking {
-        val client = object : RecordingCommonsClient() {
-            override suspend fun get(url: String): KitsuHttpResponse =
-                throw CancellationException("caller cancelled")
-        }
+        val client = RecordingCommonsClient()
+        client.throwOnGet = CancellationException("caller cancelled")
         val repo = provider(client)
 
         var propagated = false
