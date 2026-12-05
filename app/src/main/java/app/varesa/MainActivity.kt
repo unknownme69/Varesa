@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -1470,6 +1471,8 @@ private fun AnimeDetailDialog(
     val now = System.currentTimeMillis()
     val assets = anime.toNormalizedRecord().assets
     val displayable = rightsService.assetsPermittedForDisplay(assets, now)
+    val primaryAsset = displayable.firstOrNull { it.kind == MediaKind.COVER || it.kind == MediaKind.POSTER }
+        ?: displayable.firstOrNull()
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
@@ -1478,28 +1481,67 @@ private fun AnimeDetailDialog(
             var scale by remember(anime.id) { mutableStateOf(1f) }
             var offsetX by remember(anime.id) { mutableStateOf(0f) }
             var offsetY by remember(anime.id) { mutableStateOf(0f) }
+            var imageIndex by remember(anime.id) { mutableIntStateOf(displayable.indexOfFirst { it == primaryAsset }.coerceAtLeast(0)) }
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-                val imageUrl = displayable.firstOrNull { it.kind == MediaKind.COVER || it.kind == MediaKind.POSTER }?.mediaUrl?.value
+                val current = displayable.elementAtOrDefault(imageIndex)
+                val imageUrl = current?.mediaUrl?.value
                     ?: anime.coverUrl.ifBlank { anime.imageUrl }
-                AsyncImage(
-                    model = ImageRequest.Builder(context).data(imageUrl).crossfade(true).build(),
-                    contentDescription = "Full screen artwork for ${anime.title}",
-                    modifier = Modifier.fillMaxWidth().fillMaxHeight().pointerInput(anime.id) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(1f, 5f)
-                            offsetX += pan.x
-                            offsetY += pan.y
+                if (current != null) {
+                    Column(Modifier.fillMaxWidth().fillMaxHeight()) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context).data(imageUrl).crossfade(true).build(),
+                            contentDescription = "Full screen artwork for ${anime.title}",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight(0.82f)
+                                .pointerInput(anime.id) {
+                                    detectTransformGestures { _, pan, zoom, _ ->
+                                        scale = (scale * zoom).coerceIn(1f, 5f)
+                                        offsetX += pan.x
+                                        offsetY += pan.y
+                                    }
+                                }.graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                    translationX = offsetX
+                                    translationY = offsetY
+                                },
+                            contentScale = ContentScale.Fit,
+                            placeholder = ColorPainter(Color(0xFF211E2C)),
+                            error = ColorPainter(Color(0xFF211E2C))
+                        )
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            TextButton(
+                                onClick = { if (imageIndex > 0) imageIndex-- },
+                                enabled = imageIndex > 0
+                            ) { Text("‹ Previous") }
+                            Text(
+                                "${imageIndex + 1} / ${displayable.size}",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                            TextButton(
+                                onClick = { if (imageIndex < displayable.size - 1) imageIndex++ },
+                                enabled = imageIndex < displayable.size - 1
+                            ) { Text("Next ›") }
                         }
-                    }.graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = offsetX
-                        translationY = offsetY
-                    },
-                    contentScale = ContentScale.Fit,
-                    placeholder = ColorPainter(Color(0xFF211E2C)),
-                    error = ColorPainter(Color(0xFF211E2C))
-                )
+                        Text(current.kind.name.replace('_', ' ').capitalize(), color = Color.White, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                        current.attribution.let { attr ->
+                            val byline = buildList<String>() {
+                                if (attr.creator?.isNotBlank() == true) add("Creator: ${attr.creator}")
+                                if (attr.credit?.isNotBlank() == true) add("Credit: ${attr.credit}")
+                                if (attr.sourceName?.isNotBlank() == true) add("Source: ${attr.sourceName}")
+                            }
+                            if (byline.isNotEmpty()) {
+                                Text(byline.joinToString(" · "), color = Color(0xFFE4E1EA), fontSize = 10.sp, maxLines = 2, modifier = Modifier.padding(top = 2.dp, horizontal = 24.dp))
+                            }
+                        }
+                    }
+                }
                 TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp)) {
                     Text("Close", color = Color.White)
                 }
@@ -1513,12 +1555,12 @@ private fun AnimeDetailDialog(
             ) {
                 Column(Modifier.fillMaxSize()) {
                     Box {
-                        val primaryUrl = displayable.firstOrNull { it.kind == MediaKind.COVER || it.kind == MediaKind.POSTER }?.mediaUrl?.value
+                        val heroUrl = primaryAsset?.mediaUrl?.value
                             ?: anime.coverUrl.ifBlank { anime.imageUrl }
                         AsyncImage(
-                            model = ImageRequest.Builder(context).data(primaryUrl).crossfade(true).build(),
+                            model = ImageRequest.Builder(context).data(heroUrl).crossfade(true).build(),
                             contentDescription = "${anime.title} artwork; tap to view fullscreen",
-                            modifier = Modifier.fillMaxWidth().height(250.dp).clickable(onClick = onViewImage),
+                            modifier = Modifier.fillMaxWidth().height(240.dp).clickable(onClick = onViewImage),
                             contentScale = ContentScale.Crop,
                             placeholder = ColorPainter(MaterialTheme.colorScheme.surfaceVariant),
                             error = ColorPainter(MaterialTheme.colorScheme.surfaceVariant)
@@ -1553,6 +1595,34 @@ private fun AnimeDetailDialog(
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(top = 10.dp, bottom = 8.dp)
                             )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(
+                                    items = displayable,
+                                    key = { it.id.remoteId }
+                                ) { asset ->
+                                    Column(Modifier.width(132.dp)) {
+                                        AnimeArtwork(
+                                            url = asset.mediaUrl.value,
+                                            description = "${anime.title} ${asset.kind.name.lowercase()}",
+                                            modifier = Modifier.width(132.dp).height(84.dp).clip(RoundedCornerShape(10.dp)).clickable { onViewImage() },
+                                            contentScale = ContentScale.Crop
+                                        )
+                                        Text(asset.kind.name.replace('_', ' ').capitalize(), color = VaresaViolet, fontSize = 10.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+                                        asset.attribution.let { attr ->
+                                            if (attr.creator?.isNotBlank() == true || attr.sourceName?.isNotBlank() == true) {
+                                                Text(
+                                                    "by ${attr.creator ?: attr.sourceName}",
+                                                    color = muted,
+                                                    fontSize = 9.sp,
+                                                    maxLines = 1,
+                                                    modifier = Modifier.padding(top = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(16.dp))
                             displayable.forEach { asset ->
                                 AssetPresentation(
                                     asset = asset,
