@@ -536,7 +536,7 @@ class WidgetLogicTest {
         assertTrue(candidates.any { it.imageUrl.contains("poster") })
         assertTrue(candidates.any { it.imageUrl.contains("cover") })
         assertFalse(candidates.any { it.imageUrl.contains("youtube.com") })
-        assertTrue(candidates.all { it.animeId == "hunter" })
+        assertTrue(candidates.all { it.animeId == "varesa:anime:kitsu:hunter" })
         assertTrue(candidates.all { it.identity.startsWith("kitsu:hunter:") })
     }
 
@@ -633,7 +633,7 @@ class WidgetLogicTest {
             )
         }
         val kitsuPoster = reviewedAsset("42", MediaKind.POSTER, "https://kitsu.example/42-poster.jpg")
-        val commonsPoster = reviewedAsset("42", MediaKind.POSTER, "https://commons.example/42-poster.jpg")
+        val commonsPoster = reviewedAsset("42", MediaKind.POSTER, "https://commons.example/42-poster.jpg", "commons")
 
         val candidates = widgetMediaFromAssets(service.assetsPermittedForWidget(listOf(kitsuPoster, commonsPoster), now))
 
