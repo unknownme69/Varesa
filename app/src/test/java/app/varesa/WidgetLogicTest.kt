@@ -643,6 +643,56 @@ class WidgetLogicTest {
         assertTrue(candidates.any { it.identity == "commons:42:poster" })
     }
 
+    @Test
+    fun multipleVerifiedAssetsPerAnimeYieldMultipleWidgetCandidates() {
+        val now = 1_700_000_000_000L
+        val service = rightsServiceWithReview { review ->
+            val uses = setOf(MediaUse.REMOTE_DISPLAY, MediaUse.WIDGET_PERSISTENCE)
+            review.review(ProviderQualifiedId(ProviderId("commons"), "hunter:poster"), MediaPermissions(RightsReviewStatus.VERIFIED, uses))
+            review.review(ProviderQualifiedId(ProviderId("commons"), "hunter:illustration-1"), MediaPermissions(RightsReviewStatus.VERIFIED, uses))
+            review.review(ProviderQualifiedId(ProviderId("commons"), "hunter:illustration-2"), MediaPermissions(RightsReviewStatus.VERIFIED, uses))
+        }
+        val assets = listOf(
+            reviewedAsset("hunter", MediaKind.POSTER, "https://commons.example/hunter-poster.jpg", "commons"),
+            reviewedAsset("hunter", MediaKind.ILLUSTRATION, "https://commons.example/hunter-illustration-1.jpg", "commons"),
+            reviewedAsset("hunter", MediaKind.ILLUSTRATION, "https://commons.example/hunter-illustration-2.jpg", "commons")
+        )
+
+        val candidates = widgetMediaFromAssets(service.assetsPermittedForWidget(assets, now))
+
+        // Multiple verified artworks for one anime must not be collapsed to one image.
+        assertEquals(3, candidates.size)
+        assertTrue(candidates.all { it.animeId == "varesa:anime:commons:hunter" })
+        assertTrue(candidates.all { it.kind == WidgetMediaKind.ARTWORK })
+    }
+
+    @Test
+    fun unreviewedOrDeniedAssetsAreExcludedEvenWhenOnlyAsset() {
+        val now = 1_700_000_000_000L
+        val service = MediaRightsService(
+            review = MediaRightsReview(),
+            cache = NormalizedCache(InMemoryCacheStorage())
+        )
+        val poster = unreviewedAsset("hunter", MediaKind.POSTER, "https://commons.example/hunter-poster.jpg", "commons")
+
+        val candidates = widgetMediaFromAssets(service.assetsPermittedForWidget(listOf(poster), now))
+
+        // Default-denied: honest shortfall, no fabricated artwork.
+        assertTrue(candidates.isEmpty())
+    }
+
+    @Test
+    fun widgetDefaultsToCompactTwoByTwoLayoutAtMinimumSize() {
+        // Minimum configured widget size is 270 dp: two columns x two rows with each
+        // tile large enough to recognise artwork (approximately 110 dp per cell).
+        assertEquals(WidgetLayoutKind.GRID, widgetLayoutForSize(270, 270))
+        assertEquals(4, WidgetLayoutKind.GRID.tileCount)
+        assertEquals(WidgetSizePolicy.MIN_WIDTH_DP, 110)
+        assertEquals(WidgetSizePolicy.MIN_HEIGHT_DP, 110)
+        // Below the adaptive threshold the widget does not force a multi-tile grid.
+        assertEquals(WidgetLayoutKind.SINGLE, widgetLayoutForSize(WidgetSizePolicy.MIN_WIDTH_DP, WidgetSizePolicy.MIN_HEIGHT_DP))
+    }
+
     private fun rightsServiceWithReview(configure: (MediaRightsReview) -> Unit): MediaRightsService {
         val review = MediaRightsReview()
         configure(review)

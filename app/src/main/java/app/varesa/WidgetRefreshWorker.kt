@@ -153,38 +153,60 @@ internal class WidgetRefreshWorker(
             var catalogueItemCount = 0
             WidgetDevicePolicy.monitor(applicationContext) {
                 val store = VaresaStore(applicationContext)
+                // One shared, persistent rights source for the app and the worker.
+                // Decisions survive process death and WorkManager recreation, so the
+                // worker sees the same persisted approvals the app recorded.
                 val rightsService = MediaRightsService(
-                    review = MediaRightsReview(),
-                    cache = NormalizedCache(InMemoryCacheStorage())
+                    review = MediaRightsReview(applicationContext),
+                    cache = NormalizedCache(SharedPreferencesCacheStorage(applicationContext))
                 )
+                val discoveryRepository = DiscoveryRepository().apply {
+                    registerProvider(KitsuContentProvider())
+                    registerProvider(WikimediaCommonsContentProvider())
+                }
                 val now = System.currentTimeMillis()
                 val automatic = if (settings.mode == WidgetFeedMode.SAVED) {
                     emptyList()
                 } else {
-                    WidgetDiagnostics.log(applicationContext, widgetId, "kitsu_catalogue_request", "domain=kitsu.io")
-                    WidgetDiagnostics.update(applicationContext, widgetId, status = "Running", stage = "kitsu_catalogue_request")
-                    val catalogue = KitsuRepository.fetchAnime("", store.catalogSort, store)
-                    catalogueItemCount = catalogue.items.size
+                    WidgetDiagnostics.log(applicationContext, widgetId, "discovery_request", "providers=kitsu+commons")
+                    WidgetDiagnostics.update(applicationContext, widgetId, status = "Running", stage = "discovery_request")
+                    val request = DiscoveryRequest(
+                        operation = DiscoveryOperation.DISCOVER,
+                        query = "anime",
+                        cursor = null,
+                        pageSizeHint = 20,
+                        filters = mapOf("sort" to store.catalogSort)
+                    )
+                    val result = discoveryRepository.fetch(request)
+                    catalogueItemCount = result.entities.size
                     WidgetDiagnostics.update(
                         applicationContext,
                         widgetId,
-                        status = if (catalogue.offline) "Running offline cache" else "Running",
-                        stage = "kitsu_catalogue_loaded",
-                        catalogueCount = catalogue.items.size,
-                        failureStage = if (catalogue.error != null) "kitsu_catalogue" else null,
-                        error = catalogue.error
+                        status = if (result.errors.isNotEmpty()) "Running with provider errors" else "Running",
+                        stage = "discovery_loaded",
+                        catalogueCount = result.entities.size,
+                        failureStage = if (result.errors.isNotEmpty()) "discovery" else null,
+                        error = result.errors.values.firstOrNull()?.message
                     )
                     val deferReason = WidgetDevicePolicy.deferReason(applicationContext)
                     if (deferReason != null) {
                         WidgetDiagnostics.update(applicationContext, widgetId, status = "Deferred", stage = deferReason)
                         return@monitor
                     }
-                    // Only still-artwork assets that are explicitly permitted for remote
-                    // display and widget persistence may become widget candidates. A
-                    // Kitsu poster/cover that has not been rights-reviewed is ineligible
-                    // and is reported as a shortfall rather than downloaded or persisted.
-                    val automaticAssets = catalogue.items.flatMap { it.toNormalizedRecord().assets }
-                    val permittedAutomatic = rightsService.assetsPermittedForWidget(automaticAssets, now)
+                    // Review Commons assets from verifiable source metadata (licence,
+                    // attribution, canonical source page). This is the real approval
+                    // pathway: assets are approved only when their actual reuse rights
+                    // can be verified. Kitsu and other assets remain default-denied
+                    // until individually reviewed.
+                    result.assets
+                        .filter { it.id.providerId == ProviderId("commons") }
+                        .forEach { asset ->
+                            rightsService.reviewFromSourceMetadata(asset, now)
+                        }
+                    // Only assets explicitly permitted for both remote display and
+                    // widget persistence become candidates. Unreviewed/denied assets
+                    // are excluded; the pipeline reports an honest shortfall instead.
+                    val permittedAutomatic = rightsService.assetsPermittedForWidget(result.assets, now)
                     widgetMediaFromAssets(permittedAutomatic)
                 }
                 val savedItems = savedItemsForWidget(settings, store.savedAnime, store.collections)

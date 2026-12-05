@@ -30,6 +30,84 @@ class MediaRightsService(
     }
 
     /**
+     * Review an asset from its verifiable source metadata (licence, attribution,
+     * canonical source page, provenance) and record an explicit per-asset decision.
+     *
+     * This is the real approval pathway: an asset is approved only when its actual
+     * reuse rights can be verified from source metadata. A reachable URL, a working
+     * provider API, or a public posting is not, by itself, a grant of rights.
+     *
+     * Returns true when a VERIFIED review decision was recorded; false when the
+     * asset's metadata does not establish sufficient rights (it stays default-denied).
+     *
+     * Permission grants are conservative and use-specific:
+     * - CC0 / public domain: display, memory cache, disk cache, widget persistence,
+     *   and offline download (attribution given when available). Redistribution is
+     *   never implied.
+     * - CC BY / CC BY-SA: display, memory cache, disk cache, widget persistence,
+     *   and offline download with attribution. Redistribution is never implied.
+     * - CC BY-ND / CC BY-NC-ND: remote display only (no derivatives, no persistence).
+     * - CC BY-NC / CC BY-NC-SA: remote display only (non-commercial, no persistence).
+     * - Unknown or unverifiable licence: default-denied, no review recorded.
+     *
+     * Redistribution ([MediaUse.REDISTRIBUTION]) is never granted by this pathway.
+     */
+    fun reviewFromSourceMetadata(
+        asset: MediaAsset,
+        nowEpochMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        // A review requires a canonical source page and attribution to be auditable.
+        if (asset.canonicalSourceUrl.value.isBlank()) return false
+        if (asset.attribution.creator.isBlank() && asset.attribution.credit.isBlank() && asset.attribution.sourceName.isBlank()) {
+            return false
+        }
+        val licenceName = asset.license.name.orBlank()
+        val uses = permittedUsesForLicence(licenceName) ?: return false
+        val evidence = buildString {
+            append("Rights reviewed from source metadata. ")
+            append("Licence: ${licenceName.ifBlank { "unspecified" }}. ")
+            asset.license.url?.let { append("Licence URL: ${it.value}. ") }
+            append("Attribution: ${asset.attribution.creator ?: asset.attribution.credit ?: asset.attribution.sourceName ?: "unknown"}. ")
+            append("Source page: ${asset.canonicalSourceUrl.value}.")
+        }
+        review.review(
+            asset.id,
+            MediaPermissions(
+                reviewStatus = RightsReviewStatus.VERIFIED,
+                permittedUses = uses,
+                validUntilEpochMillis = null,
+                evidence = evidence.trimEnd()
+            )
+        )
+        return true
+    }
+
+    /**
+     * Returns the media uses a Commons-style licence permits, or null when the
+     * licence is unknown or does not establish sufficient reuse rights. Never
+     * returns REDISTRIBUTION: redistribution always requires an explicit grant.
+     */
+    private fun permittedUsesForLicence(licenceName: String): Set<MediaUse>? {
+        val lower = licenceName.lowercase()
+        return when {
+            lower.contains("cc0") || lower.contains("public domain") ->
+                setOf(MediaUse.REMOTE_DISPLAY, MediaUse.MEMORY_CACHE, MediaUse.DISK_CACHE,
+                    MediaUse.WIDGET_PERSISTENCE, MediaUse.OFFLINE_DOWNLOAD)
+            lower.contains("cc by-sa") && !lower.contains("nc") && !lower.contains("nd") ->
+                setOf(MediaUse.REMOTE_DISPLAY, MediaUse.MEMORY_CACHE, MediaUse.DISK_CACHE,
+                    MediaUse.WIDGET_PERSISTENCE, MediaUse.OFFLINE_DOWNLOAD)
+            lower.contains("cc by") && !lower.contains("sa") && !lower.contains("nc") && !lower.contains("nd") ->
+                setOf(MediaUse.REMOTE_DISPLAY, MediaUse.MEMORY_CACHE, MediaUse.DISK_CACHE,
+                    MediaUse.WIDGET_PERSISTENCE, MediaUse.OFFLINE_DOWNLOAD)
+            lower.contains("cc by-nd") || lower.contains("cc by-nc-nd") ->
+                setOf(MediaUse.REMOTE_DISPLAY)
+            lower.contains("cc by-nc-sa") || lower.contains("cc by-nc") ->
+                setOf(MediaUse.REMOTE_DISPLAY)
+            else -> null
+        }
+    }
+
+    /**
      * Get an asset for a specific use, rights-gated. Returns null when the asset
      * is absent, expired, unreviewed, or not permitted for the requested use.
      */

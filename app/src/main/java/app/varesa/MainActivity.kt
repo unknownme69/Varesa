@@ -131,7 +131,7 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
     val store = remember { VaresaStore(context) }
     val rightsService = remember {
         MediaRightsService(
-            review = MediaRightsReview(),
+            review = MediaRightsReview(context),
             cache = NormalizedCache(SharedPreferencesCacheStorage(context))
         )
     }
@@ -205,6 +205,18 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
             val result = discoveryRepository.fetch(request)
             // Cache assets rights-gated and build legacy Anime list for the UI.
             val nowRights = System.currentTimeMillis()
+            // Review Commons assets from their verifiable source metadata (licence,
+            // attribution, canonical source page). This is the real approval pathway:
+            // Commons assets are approved only when their actual licence and required
+            // attribution can be verified; Kitsu and other assets remain default-denied
+            // until individually reviewed. A reachable URL or a working API is not a
+            // grant of rights.
+            val commonsProviderId = ProviderId("commons")
+            result.assets
+                .filter { it.id.providerId == commonsProviderId }
+                .forEach { asset ->
+                    rightsService.reviewFromSourceMetadata(asset, nowRights)
+                }
             val reviewableAssets = result.assets.filter { it.entityIds.any { id ->
                 result.entities.any { it.id == id }
             } }
