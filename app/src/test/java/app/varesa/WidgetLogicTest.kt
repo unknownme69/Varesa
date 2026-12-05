@@ -74,16 +74,70 @@ class WidgetLogicTest {
     }
 
     @Test
-    fun animeWithVideoIdOffersArtworkAndItsRealYoutubeThumbnail() {
+    fun animeOffersPosterCoverAndVideoThumbnailsAsEligibleImages() {
         val anime = sampleAnime("42").copy(videoId = "abc123")
 
         val media = widgetMediaForAnime(listOf(anime))
 
-        assertEquals(2, media.size)
+        assertEquals(3, media.size)
+        assertEquals(WidgetMediaKind.ARTWORK, media[0].kind)
+        assertEquals("${anime.id}:poster", media[0].identity)
+        assertEquals(anime.imageUrl, media[0].imageUrl)
+        assertEquals(WidgetMediaKind.ARTWORK, media[1].kind)
+        assertEquals("${anime.id}:cover", media[1].identity)
+        assertEquals(anime.coverUrl, media[1].imageUrl)
+        assertEquals(WidgetMediaKind.VIDEO, media[2].kind)
+        assertEquals("${anime.id}:video:abc123", media[2].identity)
+        assertEquals("https://i.ytimg.com/vi/abc123/hqdefault.jpg", media[2].imageUrl)
+        assertEquals("https://www.youtube.com/watch?v=abc123", media[2].sourceUrl)
+        // Every eligible image belongs to the same stable selection.
+        assertTrue(media.all { it.animeId == anime.id })
+    }
+
+    @Test
+    fun oneSelectionYieldsMultipleEligibleImagesForRotation() {
+        val hunter = sampleAnime("hunter").copy(
+            imageUrl = "https://images.example/hunter-poster.jpg",
+            coverUrl = "https://images.example/hunter-cover.jpg",
+            videoId = "xyz"
+        )
+
+        val media = widgetMediaForAnime(listOf(hunter))
+
+        assertTrue(media.size >= 2, "A selection with multiple eligible images must not collapse to one")
+        assertTrue(media.any { it.kind == WidgetMediaKind.ARTWORK && it.imageUrl.contains("poster") })
+        assertTrue(media.any { it.kind == WidgetMediaKind.ARTWORK && it.imageUrl.contains("cover") })
+        assertTrue(media.any { it.kind == WidgetMediaKind.VIDEO })
+        assertTrue(media.all { it.animeId == "hunter" })
+    }
+
+    @Test
+    fun animeWithOnlyPosterYieldsSingleImageCollection() {
+        val anime = sampleAnime("42").copy(coverUrl = "", videoId = "")
+
+        val media = widgetMediaForAnime(listOf(anime))
+
+        assertEquals(1, media.size)
         assertEquals(WidgetMediaKind.ARTWORK, media[0].kind)
         assertEquals(anime.imageUrl, media[0].imageUrl)
-        assertEquals("https://i.ytimg.com/vi/abc123/hqdefault.jpg", media[1].imageUrl)
-        assertEquals("https://www.youtube.com/watch?v=abc123", media[1].sourceUrl)
+    }
+
+    @Test
+    fun animeWithNoArtworkOrVideoYieldsEmptyCollection() {
+        val anime = sampleAnime("legacy").copy(imageUrl = "", coverUrl = "", canonicalUrl = "", videoId = "")
+
+        assertTrue(widgetMediaForAnime(listOf(anime)).isEmpty())
+    }
+
+    @Test
+    fun duplicateArtworkUrlsAreNotDuplicatedInCollection() {
+        val poster = sampleAnime("42").imageUrl
+        val anime = sampleAnime("42").copy(coverUrl = poster)
+
+        val media = widgetMediaForAnime(listOf(anime))
+
+        val identities = media.map { it.identity }.toSet()
+        assertEquals(media.size, identities.size, "Duplicate artwork must not pretend a collection exists")
     }
 
     @Test
@@ -165,6 +219,27 @@ class WidgetLogicTest {
         assertTrue(changed.updatePeriodic)
         assertTrue(changed.enqueueRefresh)
         assertTrue(changed.replaceRefresh)
+    }
+
+    @Test
+    fun pausingCancelsPeriodicScheduleAndResumingRestartsIt() {
+        val settings = WidgetSettings(paused = false, intervalMinutes = 30)
+        val active = widgetSchedulePlan(null, settings, refreshNow = true)
+        assertTrue(active.updatePeriodic)
+        assertTrue(active.enqueueRefresh)
+        assertFalse(active.cancelAll)
+
+        // Pausing cancels the periodic schedule and does not enqueue an immediate refresh.
+        val paused = widgetSchedulePlan(active.signature, settings.copy(paused = true), refreshNow = false)
+        assertTrue(paused.cancelAll)
+        assertFalse(paused.updatePeriodic)
+        assertFalse(paused.enqueueRefresh)
+
+        // Resuming restarts the periodic schedule and enqueues a refresh.
+        val resumed = widgetSchedulePlan(paused.signature, settings.copy(paused = false), refreshNow = true)
+        assertTrue(resumed.updatePeriodic)
+        assertTrue(resumed.enqueueRefresh)
+        assertFalse(resumed.cancelAll)
     }
 
     @Test

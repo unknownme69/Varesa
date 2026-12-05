@@ -230,25 +230,41 @@ internal fun shouldDeferWidgetDiscovery(
 
 internal fun widgetMediaForAnime(items: List<Anime>): List<WidgetMedia> = buildList {
     items.forEach { anime ->
-        val artwork = anime.imageUrl.ifBlank { anime.coverUrl }
-        if (artwork.isNotBlank() && anime.canonicalUrl.isNotBlank()) {
+        val sourceUrl = anime.canonicalUrl
+        if (sourceUrl.isBlank()) continue@forEach
+
+        // Poster artwork.
+        anime.imageUrl.takeIf(String::isNotBlank)?.let {
             add(
                 WidgetMedia(
-                    identity = "${anime.id}:artwork",
+                    identity = "${anime.id}:poster",
                     animeId = anime.id,
-                    imageUrl = artwork,
-                    sourceUrl = anime.canonicalUrl,
+                    imageUrl = it,
+                    sourceUrl = sourceUrl,
                     kind = WidgetMediaKind.ARTWORK
                 )
             )
         }
-        if (anime.videoId.isNotBlank()) {
+        // Cover artwork, only when it is a distinct image from the poster (no fabricated duplicates).
+        anime.coverUrl.takeIf { it.isNotBlank() && it != anime.imageUrl }?.let {
             add(
                 WidgetMedia(
-                    identity = "${anime.id}:video:${anime.videoId}",
+                    identity = "${anime.id}:cover",
                     animeId = anime.id,
-                    imageUrl = "https://i.ytimg.com/vi/${anime.videoId}/hqdefault.jpg",
-                    sourceUrl = "https://www.youtube.com/watch?v=${anime.videoId}",
+                    imageUrl = it,
+                    sourceUrl = sourceUrl,
+                    kind = WidgetMediaKind.ARTWORK
+                )
+            )
+        }
+        // Video thumbnail artwork.
+        anime.videoId.takeIf(String::isNotBlank)?.let {
+            add(
+                WidgetMedia(
+                    identity = "${anime.id}:video:${it}",
+                    animeId = anime.id,
+                    imageUrl = "https://i.ytimg.com/vi/${it}/hqdefault.jpg",
+                    sourceUrl = "https://www.youtube.com/watch?v=${it}",
                     kind = WidgetMediaKind.VIDEO
                 )
             )
