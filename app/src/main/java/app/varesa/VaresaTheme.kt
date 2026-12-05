@@ -1,5 +1,6 @@
 package app.varesa
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color as GraphicsColor
@@ -72,6 +73,7 @@ object VaresaTheme {
         }
     }
 
+    @SuppressLint("NewApi")
     private fun dynamicScheme(context: Context, dark: Boolean): ColorScheme =
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
 
