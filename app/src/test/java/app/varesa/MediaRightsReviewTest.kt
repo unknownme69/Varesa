@@ -178,13 +178,13 @@ class MediaRightsReviewTest {
         assertFalse(review.permits(asset, MediaUse.REMOTE_DISPLAY, now + 1000))
     }
 
-    private fun assertFailsWith(expectedClass: Class<out Throwable>, block: () -> Unit) {
+    private inline fun <reified T : Throwable> assertFailsWith(block: () -> Unit) {
         var threw = false
         try {
             block()
         } catch (e: Throwable) {
-            threw = expectedClass.isInstance(e)
+            threw = T::class.java.isInstance(e)
         }
-        assertTrue("Expected ${expectedClass.simpleName} to be thrown", threw)
+        assertTrue("Expected ${T::class.java.simpleName} to be thrown", threw)
     }
 }
