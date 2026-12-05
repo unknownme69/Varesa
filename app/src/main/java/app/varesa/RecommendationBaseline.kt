@@ -36,9 +36,9 @@ class RecommendationBaseline(
         // Score candidates by genre overlap with saved anime.
         val savedGenreSet = savedAnime.flatMap { it.genres }.toSet()
         val scored = restricted.sortedWith(
-            compareByDescending<FeedRatioEnforcer.FeedItem> { item ->
-                genreOverlapScore(item.entity, savedGenreSet)
-            }.thenBy { item.entity.id.value }
+            compareByDescending<FeedRatioEnforcer.FeedItem> { it ->
+                genreOverlapScore(it.entity, savedGenreSet)
+            }.thenBy { it.entity.id.value }
         )
 
         return ratioEnforcer.enforce(sequenceKey, scored, nowEpochMillis)

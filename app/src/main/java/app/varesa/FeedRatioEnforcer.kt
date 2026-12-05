@@ -75,7 +75,7 @@ class FeedRatioEnforcer {
         val selected = mutableListOf<FeedItem>()
         val remainingCandidates = candidates.toMutableList()
 
-        val targetAnime = (slateSize * 0.95).roundToInt().coerceIn(1, slateSize - 1)
+        val targetAnime = Math.round(slateSize * 0.95f).toInt().coerceIn(1, slateSize - 1)
         val targetGenshin = slateSize - targetAnime
 
         // Separate pools.
@@ -104,7 +104,7 @@ class FeedRatioEnforcer {
 
         // Within the anime portion, converge to 9 external : 1 AI.
         // External quota for this selection round.
-        val externalTarget = (animeToTake * 0.9).roundToInt()
+        val externalTarget = Math.round(animeToTake * 0.9f).toInt()
         val aiTarget = animeToTake - externalTarget
 
         val externalPool = animePool.filter { it.isExternalVerified }.toMutableList()
