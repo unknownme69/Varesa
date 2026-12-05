@@ -172,14 +172,21 @@ class SharedPreferencesMediaRightsStorage private constructor(
         private fun decodeDecisions(json: String): Map<ProviderQualifiedId, MediaPermissions> {
             return try {
                 val root = JSONObject(json)
-                root.keys().asSequence().associate { key ->
+                val result = hashMapOf<ProviderQualifiedId, MediaPermissions>()
+                val keys = root.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
                     val providerRemote = key.split(":", limit = 2)
-                    if (providerRemote.size != 2) null@associate
-                    else {
+                    if (providerRemote.size != 2) continue
+                    try {
                         val perms = decodePermissions(root.getString(key))
-                        ProviderQualifiedId(ProviderId(providerRemote[0]), providerRemote[1]) to perms
+                        result[ProviderQualifiedId(ProviderId(providerRemote[0]), providerRemote[1])] = perms
+                    } catch (_: Exception) {
+                        // Skip a corrupt decision entry rather than failing the whole store.
+                        continue
                     }
-                }.filterNotNull().toMap()
+                }
+                result
             } catch (_: Exception) {
                 emptyMap()
             }
