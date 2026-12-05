@@ -135,6 +135,12 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
             cache = NormalizedCache(SharedPreferencesCacheStorage(context))
         )
     }
+    val discoveryRepository = remember {
+        DiscoveryRepository().apply {
+            registerProvider(KitsuContentProvider())
+            registerProvider(WikimediaCommonsContentProvider())
+        }
+    }
     var selectedTab by rememberSaveable { mutableStateOf(if (widgetNavigationRequest > 0) AppTab.Saved.name else AppTab.Discover.name) }
     var darkMode by remember { mutableStateOf(store.darkMode) }
     var catalogSort by remember { mutableStateOf(store.catalogSort) }
@@ -186,18 +192,42 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
             catalog = catalog.copy(loading = true, error = null, offline = false, retryOffset = null)
         }
         try {
-            val result = KitsuRepository.fetchAnime(
-                search,
-                catalogSort,
-                store,
-                catalogOffset,
-                existingItems = if (catalogOffset == 0) emptyList() else catalog.items
+            val now = System.currentTimeMillis()
+            val request = DiscoveryRequest(
+                DiscoveryOperation.SEARCH,
+                query = search,
+                cursor = catalog.nextOffset?.let {
+                    ProviderCursor.Offset(ProviderId("kitsu"), it, catalogSortPageSize(catalogSort))
+                },
+                pageSizeHint = catalogSortPageSize(catalogSort),
+                filters = mapOf("sort" to catalogSort)
             )
+            val result = discoveryRepository.fetch(request)
+            // Cache assets rights-gated and build legacy Anime list for the UI.
+            val nowRights = System.currentTimeMillis()
+            val reviewableAssets = result.assets.filter { it.entityIds.any { id ->
+                result.entities.any { it.id == id }
+            } }
+            rightsService.cacheReviewedAssets(reviewableAssets, nowRights)
+            val animeItems = result.entities.filter { it.kind == ContentEntityKind.ANIME }.mapNotNull { entity ->
+                val linked = result.assets.filter { it.entityIds.contains(entity.id) }
+                entity.toLegacyAnime(linked)
+            }.toMutableList()
             catalogLoadedKey = requestKey
-            catalog = if (catalogOffset == 0 && sameCatalogue && result.offline && catalog.items.isNotEmpty()) {
-                catalog.copy(loading = false, error = result.error, offline = true, retryOffset = result.retryOffset)
+            val nextOffset = result.providerPages.values
+                .mapNotNull { (it.nextCursor as? ProviderCursor.Offset)?.offset }
+                .maxOrNull()
+            val hasMore = nextOffset != null && result.entities.size >= catalogSortPageSize(catalogSort)
+            catalog = if (catalogOffset == 0 && sameCatalogue && animeItems.isNotEmpty()) {
+                catalog.copy(items = catalog.items, loading = false, nextOffset = if (hasMore) nextOffset else null)
             } else {
-                result.copy(loading = false)
+                CatalogState(
+                    items = animeItems,
+                    loading = false,
+                    error = if (result.errors.isNotEmpty()) result.errors.values.first().message else null,
+                    nextOffset = if (hasMore) nextOffset else null,
+                    offline = false
+                )
             }
             catalogFirstPagePending = false
         } catch (cancelled: CancellationException) {
@@ -235,21 +265,44 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
             retryOffset = null
         )
         try {
-            val result = KitsuRepository.fetchAnime(
-                "",
-                catalogSort,
-                store,
-                galleryOffset,
-                existingItems = if (galleryOffset == 0) emptyList() else gallery.items
+            val now = System.currentTimeMillis()
+            val request = DiscoveryRequest(
+                DiscoveryOperation.DISCOVER,
+                query = "",
+                cursor = gallery.nextOffset?.let {
+                    ProviderCursor.Offset(ProviderId("kitsu"), it, catalogSortPageSize(catalogSort))
+                },
+                pageSizeHint = catalogSortPageSize(catalogSort),
+                filters = mapOf("sort" to catalogSort)
             )
+            val result = discoveryRepository.fetch(request)
+            val nowRights = System.currentTimeMillis()
+            val reviewableAssets = result.assets.filter { it.entityIds.any { id ->
+                result.entities.any { it.id == id }
+            } }
+            rightsService.cacheReviewedAssets(reviewableAssets, nowRights)
+            val animeItems = result.entities.filter { it.kind == ContentEntityKind.ANIME }.mapNotNull { entity ->
+                val linked = result.assets.filter { it.entityIds.contains(entity.id) }
+                entity.toLegacyAnime(linked)
+            }.toMutableList()
             galleryLoadedSort = catalogSort
             galleryLoadedOffset = galleryOffset
             galleryLoadedRefresh = galleryRefresh
             galleryLoadedRetry = galleryRetryKey
-            gallery = if (galleryOffset == 0 && result.offline && gallery.items.isNotEmpty()) {
-                gallery.copy(loading = false, error = result.error, offline = true, retryOffset = result.retryOffset)
+            val nextOffset = result.providerPages.values
+                .mapNotNull { (it.nextCursor as? ProviderCursor.Offset)?.offset }
+                .maxOrNull()
+            val hasMore = nextOffset != null && result.entities.size >= catalogSortPageSize(catalogSort)
+            gallery = if (galleryOffset == 0 && animeItems.isNotEmpty()) {
+                gallery.copy(items = gallery.items, loading = false, nextOffset = if (hasMore) nextOffset else null)
             } else {
-                result.copy(loading = false)
+                CatalogState(
+                    items = animeItems,
+                    loading = false,
+                    error = if (result.errors.isNotEmpty()) result.errors.values.first().message else null,
+                    nextOffset = if (hasMore) nextOffset else null,
+                    offline = false
+                )
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -1347,3 +1400,6 @@ private fun launchExternal(context: Context, uri: Uri) {
         // The app remains usable when no browser or compatible handler is installed.
     }
 }
+
+/** Page size hint mapped to each provider's native max page size (Kitsu caps at 20). */
+private fun catalogSortPageSize(sort: String): Int = 20
