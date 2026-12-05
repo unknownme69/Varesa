@@ -35,6 +35,7 @@ class NormalizedCacheTest {
             kind = MediaKind.POSTER,
             mediaUrl = WebUrl.parseOrNull("https://images.example/$remoteId.jpg")!!,
             canonicalSourceUrl = WebUrl.parseOrNull("https://example.com/source/$remoteId")!!,
+            retrievedAtEpochMillis = 1000L,
             permissions = MediaPermissions(
                 reviewStatus = reviewStatus,
                 permittedUses = setOf(use)
@@ -63,7 +64,7 @@ class NormalizedCacheTest {
     @Test
     fun entityExpiresByProviderTtl() = runBlocking {
         val cache = freshCache()
-        cache.setProviderFreshUntil(kitsu, ttl = 1_000L)
+        cache.setProviderFreshUntil(kitsu, freshUntilEpochMillis = 1_000L)
         val e = entity("42")
         cache.putEntity(e, nowEpochMillis = 100)
         assertNotNull(cache.getEntity(e.id, nowEpochMillis = 500))      // within TTL
@@ -163,7 +164,7 @@ class NormalizedCacheTest {
     @Test
     fun evictExpiredRemovesExpiredEntries() = runBlocking {
         val cache = freshCache()
-        cache.setProviderFreshUntil(kitsu, ttl = 1_000L)
+        cache.setProviderFreshUntil(kitsu, freshUntilEpochMillis = 1_000L)
         cache.putEntity(entity("1"), nowEpochMillis = 100)
         cache.putEntity(entity("2"), nowEpochMillis = 100)
         assertEquals(2, cache.evictExpired(nowEpochMillis = 2_000)) // both past TTL (100+1000=1100)

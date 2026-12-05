@@ -39,6 +39,8 @@ class NormalizedCache private constructor(
 
     constructor(storage: CacheStorage) : this(storage, 500)
 
+    constructor(storage: CacheStorage, maxSize: Int) : this(storage, maxSize)
+
     /** Put an entity, tagged with the current time and its provider TTL. */
     fun putEntity(entity: ContentEntity, nowEpochMillis: Long = System.currentTimeMillis()) {
         val providerId = providerOf(entity)
