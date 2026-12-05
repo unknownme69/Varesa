@@ -129,6 +129,12 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
     val context = LocalContext.current
     val view = LocalView.current
     val store = remember { VaresaStore(context) }
+    val rightsService = remember {
+        MediaRightsService(
+            review = MediaRightsReview(),
+            cache = NormalizedCache(SharedPreferencesCacheStorage(context))
+        )
+    }
     var selectedTab by rememberSaveable { mutableStateOf(if (widgetNavigationRequest > 0) AppTab.Saved.name else AppTab.Discover.name) }
     var darkMode by remember { mutableStateOf(store.darkMode) }
     var catalogSort by remember { mutableStateOf(store.catalogSort) }
@@ -357,6 +363,7 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                         WidgetUpdater.update(context, savedAnime)
                     },
                     onOpen = { viewingAnime = it; viewingImageOnly = false },
+                    rightsService = rightsService,
                     modifier = Modifier.fillMaxSize().padding(padding),
                     text = text,
                     muted = muted
@@ -438,7 +445,8 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                     savedAnime = store.toggleSaved(anime)
                     WidgetUpdater.update(context, savedAnime)
                 },
-                onAddToCollection = { collectionDialogAnime = anime }
+                onAddToCollection = { collectionDialogAnime = anime },
+                rightsService = rightsService
             )
         }
 
@@ -627,13 +635,15 @@ private fun GalleryPage(
     savedIds: Set<String>,
     onToggleSaved: (Anime) -> Unit,
     onOpen: (Anime) -> Unit,
+    rightsService: MediaRightsService,
     modifier: Modifier,
     text: Color,
     muted: Color
 ) {
+    val now = System.currentTimeMillis()
     Column(modifier.padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) { PageTitle("Gallery", "Anime artwork from the live Kitsu catalogue", text, muted) }
+            Column(Modifier.weight(1f)) { PageTitle("Gallery", "Rights-verified anime artwork", text, muted) }
             TextButton(onClick = onRefresh) { Text("Refresh") }
         }
         if (state.offline) Text("Offline · showing saved artwork entries", color = muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
@@ -665,21 +675,55 @@ private fun GalleryPage(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(state.items, key = { it.id }) { anime ->
+                    val assets = anime.toNormalizedRecord().assets
+                    val displayable = rightsService.assetsPermittedForDisplay(assets, now)
                     Card(
                         modifier = Modifier.fillMaxWidth().clickable { onOpen(anime) },
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                     ) {
-                        AnimeArtwork(
-                            url = anime.coverUrl.ifBlank { anime.imageUrl },
-                            description = "${anime.title} artwork",
-                            modifier = Modifier.fillMaxWidth().height(205.dp),
-                            contentScale = ContentScale.Crop
-                        )
-                        Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(anime.title, Modifier.weight(1f).padding(vertical = 8.dp), color = text, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                            TextButton(onClick = { onToggleSaved(anime) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                                Text(if (anime.id in savedIds) "♥" else "♡", color = VaresaViolet, fontSize = 19.sp)
+                        Column(Modifier.fillMaxWidth()) {
+                            if (displayable.isNotEmpty()) {
+                                val primary = displayable.first()
+                                AnimeArtwork(
+                                    url = primary.mediaUrl.value,
+                                    description = "${anime.title} · ${primary.kind.name.lowercase()}",
+                                    modifier = Modifier.fillMaxWidth().height(160.dp),
+                                    contentScale = ContentScale.Crop
+                                )
+                                if (displayable.size > 1) {
+                                    Text("+${displayable.size - 1} more", color = muted, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp, start = 8.dp))
+                                }
+                                primary.attribution.let { attr ->
+                                    if (attr.creator != null || attr.credit != null || attr.sourceName != null) {
+                                        Text(
+                                            buildString {
+                                                append("by ")
+                                                append(attr.creator ?: attr.sourceName ?: "unknown")
+                                            },
+                                            color = muted,
+                                            fontSize = 9.sp,
+                                            modifier = Modifier.padding(top = 2.dp, start = 8.dp, end = 8.dp),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                primary.license.let { lic ->
+                                    if (lic.name != null) {
+                                        Text(lic.name, color = VaresaViolet, fontSize = 9.sp, modifier = Modifier.padding(top = 1.dp, start = 8.dp, end = 8.dp), maxLines = 1)
+                                    }
+                                }
+                            } else {
+                                Box(Modifier.fillMaxWidth().height(160.dp).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                                    Text("Rights pending", color = muted, fontSize = 10.sp)
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(anime.title, Modifier.weight(1f).padding(vertical = 8.dp, horizontal = 8.dp), color = text, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                            Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.End) {
+                                TextButton(onClick = { onToggleSaved(anime) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                    Text(if (anime.id in savedIds) "♥" else "♡", color = VaresaViolet, fontSize = 19.sp)
+                                }
                             }
                         }
                     }
@@ -1042,9 +1086,13 @@ private fun AnimeDetailDialog(
     onOpenSource: () -> Unit,
     isSaved: Boolean,
     onToggleSaved: () -> Unit,
-    onAddToCollection: () -> Unit
+    onAddToCollection: () -> Unit,
+    rightsService: MediaRightsService
 ) {
     val context = LocalContext.current
+    val now = System.currentTimeMillis()
+    val assets = anime.toNormalizedRecord().assets
+    val displayable = rightsService.assetsPermittedForDisplay(assets, now)
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
@@ -1054,8 +1102,10 @@ private fun AnimeDetailDialog(
             var offsetX by remember(anime.id) { mutableStateOf(0f) }
             var offsetY by remember(anime.id) { mutableStateOf(0f) }
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                val imageUrl = displayable.firstOrNull { it.kind == MediaKind.COVER || it.kind == MediaKind.POSTER }?.mediaUrl.value
+                    ?: anime.coverUrl.ifBlank { anime.imageUrl }
                 AsyncImage(
-                    model = ImageRequest.Builder(context).data(anime.coverUrl.ifBlank { anime.imageUrl }).crossfade(true).build(),
+                    model = ImageRequest.Builder(context).data(imageUrl).crossfade(true).build(),
                     contentDescription = "Full screen artwork for ${anime.title}",
                     modifier = Modifier.fillMaxWidth().fillMaxHeight().pointerInput(anime.id) {
                         detectTransformGestures { _, pan, zoom, _ ->
@@ -1086,8 +1136,10 @@ private fun AnimeDetailDialog(
             ) {
                 Column(Modifier.fillMaxSize()) {
                     Box {
+                        val primaryUrl = displayable.firstOrNull { it.kind == MediaKind.COVER || it.kind == MediaKind.POSTER }?.mediaUrl.value
+                            ?: anime.coverUrl.ifBlank { anime.imageUrl }
                         AsyncImage(
-                            model = ImageRequest.Builder(context).data(anime.coverUrl.ifBlank { anime.imageUrl }).crossfade(true).build(),
+                            model = ImageRequest.Builder(context).data(primaryUrl).crossfade(true).build(),
                             contentDescription = "${anime.title} artwork; tap to view fullscreen",
                             modifier = Modifier.fillMaxWidth().height(250.dp).clickable(onClick = onViewImage),
                             contentScale = ContentScale.Crop,
@@ -1098,19 +1150,61 @@ private fun AnimeDetailDialog(
                             Text("Close")
                         }
                     }
-                    Column(
-                        Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp)
-                    ) {
-                        Text(anime.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            listOf(anime.genres.take(4).joinToString(" · ").ifBlank { null }, anime.year)
-                                .filterNotNull().joinToString("  •  "),
-                            color = VaresaViolet,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(top = 5.dp)
-                        )
-                        Text(anime.description, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 14.dp))
-                        Text("Details and artwork from Kitsu.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(top = 18.dp))
+                    if (displayable.isNotEmpty()) {
+                        Column(
+                            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp)
+                        ) {
+                            Text(anime.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                listOf(anime.genres.take(4).joinToString(" · ").ifBlank { null }, anime.year)
+                                    .filterNotNull().joinToString("  •  "),
+                                color = VaresaViolet,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(top = 5.dp)
+                            )
+                            Text(
+                                "Details and artwork from Kitsu.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(top = 18.dp)
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            Text(
+                                "ARTWORK & ASSETS",
+                                color = VaresaViolet,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(top = 10.dp, bottom = 8.dp)
+                            )
+                            displayable.forEach { asset ->
+                                AssetPresentation(
+                                    asset = asset,
+                                    context = context,
+                                    text = MaterialTheme.colorScheme.onSurface,
+                                    muted = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    } else {
+                        Column(
+                            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp)
+                        ) {
+                            Text(anime.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                listOf(anime.genres.take(4).joinToString(" · ").ifBlank { null }, anime.year)
+                                    .filterNotNull().joinToString("  •  "),
+                                color = VaresaViolet,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(top = 5.dp)
+                            )
+                            Text(anime.description, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 14.dp))
+                            Text(
+                                "No rights-verified artwork is available for this title yet.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(top = 18.dp)
+                            )
+                        }
                     }
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1121,6 +1215,51 @@ private fun AnimeDetailDialog(
                         TextButton(onClick = onOpenSource) { Text("Kitsu source") }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AssetPresentation(
+    asset: MediaAsset,
+    text: Color,
+    muted: Color
+) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                asset.kind.name.replace('_', ' ').titlecase(),
+                color = VaresaViolet,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.width(110.dp)
+            )
+            AnimeArtwork(
+                url = asset.mediaUrl.value,
+                description = "${asset.kind.name.lowercase()} media asset",
+                modifier = Modifier.width(96.dp).height(54.dp).clip(RoundedCornerShape(6.dp)),
+                contentScale = ContentScale.Crop
+            )
+        }
+        asset.attribution.let { attr ->
+            val parts = buildList<String>() {
+                if (attr.creator.isNotBlank()) add("Creator: ${attr.creator}")
+                if (attr.credit.isNotBlank()) add("Credit: ${attr.credit}")
+                if (attr.sourceName.isNotBlank()) add("Source: ${attr.sourceName}")
+            }
+            if (parts.isNotEmpty()) {
+                Text(parts.joinToString(" · "), color = muted, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
+            }
+        }
+        asset.license.let { lic ->
+            if (lic.name.isNotBlank()) {
+                Text(
+                    "Licence: ${lic.name}" + (lic.url != null ? " · ${lic.url.value}" : ""),
+                    color = VaresaViolet,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
             }
         }
     }
