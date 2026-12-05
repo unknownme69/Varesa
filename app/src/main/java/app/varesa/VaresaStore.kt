@@ -1,13 +1,37 @@
 package app.varesa
 
 import android.content.Context
+import android.content.res.Configuration
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** Device-local preferences, catalogue snapshots, favourites and named collections. */
-class VaresaStore(context: Context) {
+class VaresaStore(private val context: Context) {
     private val preferences = context.applicationContext
         .getSharedPreferences("varesa_preferences", Context.MODE_PRIVATE)
+
+    /** Appearance mode: "light", "dark", or "system" (follow system night mode). */
+    var appearanceMode: String
+        get() = preferences.getString("appearance_mode", "dark") ?: "dark"
+        set(value) {
+            require(value in listOf("light", "dark", "system")) { "Appearance mode must be light, dark, or system." }
+            preferences.edit().putString("appearance_mode", value).apply()
+        }
+
+    /** Whether the UI should currently be dark, resolving "system" against the device night mode. */
+    fun isDarkMode(): Boolean = when (appearanceMode) {
+        "system" ->
+            (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        else -> appearanceMode == "dark"
+    }
+
+    /** Manual accent colour as a `#RRGGBB` string, or null to use the default/dynamic colour. */
+    var accentColor: String?
+        get() = preferences.getString("accent_color", null)
+        set(value) {
+            value?.let { require(ColorIsHex(it)) { "Accent colour must be a #RRGGBB hex string." } }
+            preferences.edit().putString("accent_color", value)?.apply()
+        }
 
     var darkMode: Boolean
         get() = preferences.getBoolean("dark", true)
@@ -155,3 +179,7 @@ class VaresaStore(context: Context) {
         const val MAX_CACHED_CATALOGUES = 6
     }
 }
+
+/** True when [value] is a #RRGGBB (or #AARRGGBB) hex color string. */
+private fun ColorIsHex(value: String): Boolean =
+    value.startsWith("#") && value.length in setOf(7, 9) && value.substring(1).all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }

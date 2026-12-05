@@ -55,8 +55,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -142,9 +143,15 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
         }
     }
     var selectedTab by rememberSaveable { mutableStateOf(if (widgetNavigationRequest > 0) AppTab.Saved.name else AppTab.Discover.name) }
-    var darkMode by remember { mutableStateOf(store.darkMode) }
+    var appearanceMode by rememberSaveable { mutableStateOf(store.appearanceMode) }
     var catalogSort by remember { mutableStateOf(store.catalogSort) }
     var compactCards by remember { mutableStateOf(store.compactCards) }
+
+    // Persist appearance-mode changes to the shared store so the widget settings and
+    // process restarts see the same theme.
+    LaunchedEffect(appearanceMode) {
+        store.appearanceMode = appearanceMode
+    }
     var search by rememberSaveable { mutableStateOf("") }
     var videoSearch by rememberSaveable { mutableStateOf("") }
     var genreFilter by rememberSaveable { mutableStateOf("All") }
@@ -327,27 +334,24 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
     }
 
     val selected = AppTab.values().firstOrNull { it.name == selectedTab } ?: AppTab.Discover
-    val background = if (darkMode) Night else Day
-    val panel = if (darkMode) NightPanel else DayPanel
-    val text = if (darkMode) Color.White else Color(0xFF24202D)
-    val muted = if (darkMode) Color(0xFFAAA5B8) else Color(0xFF777080)
+    val isDark = VaresaTheme.isDarkMode(context, appearanceMode)
+    val background = if (isDark) Night else Day
+    val panel = if (isDark) NightPanel else DayPanel
+    val text = if (isDark) Color.White else Color(0xFF24202D)
+    val muted = if (isDark) Color(0xFFAAA5B8) else Color(0xFF777080)
 
     SideEffect {
         val activity = context as? ComponentActivity
         if (activity != null) {
             WindowCompat.getInsetsController(activity.window, view).apply {
-                isAppearanceLightStatusBars = !darkMode && !viewingImageOnly
-                isAppearanceLightNavigationBars = !darkMode && !viewingImageOnly
+                isAppearanceLightStatusBars = !isDark && !viewingImageOnly
+                isAppearanceLightNavigationBars = !isDark && !viewingImageOnly
             }
         }
     }
 
     MaterialTheme(
-        colorScheme = if (darkMode) {
-            darkColorScheme(primary = VaresaViolet, background = background, surface = panel, onSurface = text)
-        } else {
-            lightColorScheme(primary = Color(0xFF8050C8), background = background, surface = panel, onSurface = text)
-        }
+        colorScheme = VaresaTheme.colorScheme(context, appearanceMode, store.accentColor)
     ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -366,8 +370,10 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                 }
             }
         ) { padding ->
-            when (selected) {
-                AppTab.Discover -> DiscoverPage(
+            // Subtle crossfade when the user switches navigation tabs.
+            AnimatedVisibility(enter = fadeIn(), exit = fadeOut()) {
+                when (selected) {
+                    AppTab.Discover -> DiscoverPage(
                     search = search,
                     onSearch = { value ->
                         if (value != search) {
@@ -466,8 +472,10 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                     panel = panel
                 )
                 AppTab.Settings -> SettingsPage(
-                    darkMode = darkMode,
-                    onDarkMode = { darkMode = it; store.darkMode = it },
+                    appearanceMode = appearanceMode,
+                    onAppearanceMode = { appearanceMode = it; store.appearanceMode = it },
+                    accentColor = store.accentColor,
+                    onAccentColor = { store.accentColor = it },
                     catalogSort = catalogSort,
                     onCatalogSort = {
                         if (catalogSort != it || catalogOffset != 0) {
@@ -493,6 +501,7 @@ private fun VaresaApp(widgetNavigationRequest: Int) {
                     text = text,
                     muted = muted
                 )
+            }
             }
         }
 
@@ -984,8 +993,10 @@ private fun SavedPage(
 
 @Composable
 private fun SettingsPage(
-    darkMode: Boolean,
-    onDarkMode: (Boolean) -> Unit,
+    appearanceMode: String,
+    onAppearanceMode: (String) -> Unit,
+    accentColor: String?,
+    onAccentColor: (String?) -> Unit,
     catalogSort: String,
     onCatalogSort: (String) -> Unit,
     compactCards: Boolean,
@@ -999,7 +1010,14 @@ private fun SettingsPage(
     LazyColumn(modifier.padding(horizontal = 18.dp), contentPadding = PaddingValues(top = 22.dp, bottom = 24.dp)) {
         item { PageTitle("Settings", "Shape your Varesa experience", text, muted) }
         item {
-            SettingRow("Dark appearance", "Use the cinematic dark theme", darkMode, onDarkMode, text, muted)
+            Text("APPEARANCE", color = VaresaViolet, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(appearanceMode == "light", { onAppearanceMode("light") }, label = { Text("Light") })
+                FilterChip(appearanceMode == "dark", { onAppearanceMode("dark") }, label = { Text("Dark") })
+                FilterChip(appearanceMode == "system", { onAppearanceMode("system") }, label = { Text("System") })
+            }
+            Text("Follows the system day/night theme when set to System.", color = muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+            accentColorRow(accentColor, onAccentColor, text, muted)
             SettingRow("Compact catalogue cards", "Show more information in less space", compactCards, onCompactCards, text, muted)
         }
         item {
@@ -1041,6 +1059,24 @@ private fun SettingRow(title: String, subtitle: String, checked: Boolean, onChec
         }
         Switch(checked = checked, onCheckedChange = onChecked)
     }
+}
+
+@Composable
+private fun accentColorRow(accentColor: String?, onAccentColor: (String?) -> Unit, text: Color, muted: Color) {
+    Text("ACCENT COLOUR", color = VaresaViolet, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        accentChip("Default", null, accentColor, onAccentColor)
+        accentChip("Violet", "#B58AFF", accentColor, onAccentColor)
+        accentChip("Rose", "#E57373", accentColor, onAccentColor)
+        accentChip("Emerald", "#66BB6A", accentColor, onAccentColor)
+        accentChip("Amber", "#FFCA28", accentColor, onAccentColor)
+    }
+    Text("Choose a manual accent colour, or Default to use the dynamic wallpaper colour on supported devices.", color = muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+}
+
+@Composable
+private fun accentChip(label: String, hex: String?, selected: String?, onAccentColor: (String?) -> Unit) {
+    FilterChip(selected == hex, { onAccentColor(hex) }, label = { Text(label) })
 }
 
 @Composable
