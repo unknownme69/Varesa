@@ -3,6 +3,7 @@ package app.varesa
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
@@ -53,13 +54,15 @@ class DiscoveryRepositoryTest {
 
     @Test
     fun concurrentIdenticalRequestsAreDeduplicated() = runBlocking {
-        val provider = RecordingProvider(KITSU_PROVIDER, pageOfKitsu("1"))
-        val repo = DiscoveryRepository(Dispatchers.Unconfined)
+        val provider = RecordingProvider(KITSU_PROVIDER, pageOfKitsu("1"), delayMillis = 50)
+        val repo = DiscoveryRepository(Dispatchers.Default)
         repo.registerProvider(provider)
 
         val request = DiscoveryRequest(DiscoveryOperation.SEARCH, query = "Naruto")
-        val first = async { repo.fetch(request) }
-        val second = async { repo.fetch(request) }
+        val first = async(start = CoroutineStart.LAZY) { repo.fetch(request) }
+        val second = async(start = CoroutineStart.LAZY) { repo.fetch(request) }
+        first.start()
+        second.start()
 
         assertEquals(first.await().entities, second.await().entities)
         assertEquals(1, provider.calls.size)
@@ -206,13 +209,13 @@ class DiscoveryRepositoryTest {
             calls += request
             if (delayMillis > 0) withContext(Dispatchers.IO) { kotlinx.coroutines.delay(delayMillis) }
             throwOnFetch?.let { throw it }
-            return page ?: ProviderPage(
+            val base = page ?: ProviderPage(
                 entities = emptyList(),
                 assets = emptyList(),
                 nextCursor = null,
-                freshness = ProviderFreshness(retrievedAtEpochMillis = System.currentTimeMillis()),
-                rateLimit = rateLimit
+                freshness = ProviderFreshness(retrievedAtEpochMillis = System.currentTimeMillis())
             )
+            return base.copy(rateLimit = rateLimit)
         }
     }
 
