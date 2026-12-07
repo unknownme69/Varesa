@@ -6,9 +6,11 @@ on:
   push:
     branches:
       - main
+      - phase-2-2a-kitsu-provider
   pull_request:
     branches:
       - main
+      - phase-2-2a-kitsu-provider
 
 permissions:
   contents: read

@@ -101,6 +101,12 @@ internal object WidgetRenderer {
                 views.setOnClickPendingIntent(viewId, openSourceIntent(context, widgetId, slot, item.sourceUrl))
             }
         }
+        // Show a polished empty state when no artwork could be decoded, instead of
+        // leaving the widget surface invisible. Hide it when at least one tile renders.
+        val emptyVisibility = if (decodedCount == 0) View.VISIBLE else View.GONE
+        views.setViewVisibility(R.id.widget_empty_state, emptyVisibility)
+        views.setViewVisibility(R.id.widget_empty_state_subtitle, emptyVisibility)
+
         val latestIds = manager.getAppWidgetIds(android.content.ComponentName(context, VaresaWidgetProvider::class.java))
         val updated = try {
             WidgetStateStore.withActiveWidget(context, widgetId, latestIds) {

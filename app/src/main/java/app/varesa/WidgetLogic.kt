@@ -2,6 +2,7 @@ package app.varesa
 
 import kotlin.random.Random
 import java.io.IOException
+import java.util.HashSet
 import java.util.concurrent.ConcurrentHashMap
 import java.util.UUID
 import kotlinx.coroutines.sync.Mutex
@@ -32,7 +33,8 @@ internal data class WidgetSettings(
     val mode: WidgetFeedMode = WidgetFeedMode.AUTOMATIC,
     val collectionName: String = WidgetStateStore.FAVOURITES_COLLECTION,
     val intervalMinutes: Int = WidgetRefreshPolicy.DEFAULT_INTERVAL_MINUTES,
-    val paused: Boolean = false
+    val paused: Boolean = false,
+    val rotationOffset: Int = 0
 )
 
 internal enum class WidgetLayoutKind(val tileCount: Int) {
@@ -46,6 +48,40 @@ internal object WidgetSizePolicy {
     const val MIN_WIDTH_DP = 110
     const val MIN_HEIGHT_DP = 110
     const val ADAPTIVE_THRESHOLD_DP = 160
+}
+
+/** Still-image media asset kinds that qualify as widget artwork. Video is never artwork. */
+internal val WidgetArtworkKinds = setOf(MediaKind.POSTER, MediaKind.COVER, MediaKind.ILLUSTRATION)
+
+/**
+ * Builds widget artwork candidates from media assets that have already been
+ * rights-permitted for the widget (see [MediaRightsService.assetsPermittedForWidget]).
+ *
+ * Only still-artwork assets are included; video thumbnails and video links are never
+ * treated as artwork images. Duplicate media URLs are collapsed so one image is never
+ * presented as a collection, and every candidate keeps a stable, provider-qualified
+ * identity tied to its source asset.
+ *
+ * Returns an empty list (an honest shortfall) when no artwork asset is available.
+ */
+internal fun widgetMediaFromAssets(
+    assets: List<MediaAsset>,
+): List<WidgetMedia> {
+    val seenUrls = HashSet<String>()
+    return assets
+        .filter { it.kind in WidgetArtworkKinds }
+        .filter { seenUrls.add(it.mediaUrl.value) }
+        .map { asset ->
+            val entityId = asset.entityIds.firstOrNull()?.value ?: asset.id.remoteId
+            WidgetMedia(
+                identity = "${asset.id.providerId.value}:${asset.id.remoteId}",
+                animeId = entityId,
+                imageUrl = asset.mediaUrl.value,
+                sourceUrl = asset.canonicalSourceUrl.value,
+                kind = WidgetMediaKind.ARTWORK,
+                cacheToken = ""
+            )
+        }
 }
 
 internal object WidgetRefreshPolicy {
@@ -230,28 +266,44 @@ internal fun shouldDeferWidgetDiscovery(
 
 internal fun widgetMediaForAnime(items: List<Anime>): List<WidgetMedia> = buildList {
     items.forEach { anime ->
-        val artwork = anime.imageUrl.ifBlank { anime.coverUrl }
-        if (artwork.isNotBlank() && anime.canonicalUrl.isNotBlank()) {
-            add(
-                WidgetMedia(
-                    identity = "${anime.id}:artwork",
-                    animeId = anime.id,
-                    imageUrl = artwork,
-                    sourceUrl = anime.canonicalUrl,
-                    kind = WidgetMediaKind.ARTWORK
+        val sourceUrl = anime.canonicalUrl
+        if (sourceUrl.isNotBlank()) {
+            // Poster artwork.
+            anime.imageUrl.takeIf { it.isNotBlank() }?.let { poster ->
+                add(
+                    WidgetMedia(
+                        identity = "${anime.id}:poster",
+                        animeId = anime.id,
+                        imageUrl = poster,
+                        sourceUrl = sourceUrl,
+                        kind = WidgetMediaKind.ARTWORK
+                    )
                 )
-            )
-        }
-        if (anime.videoId.isNotBlank()) {
-            add(
-                WidgetMedia(
-                    identity = "${anime.id}:video:${anime.videoId}",
-                    animeId = anime.id,
-                    imageUrl = "https://i.ytimg.com/vi/${anime.videoId}/hqdefault.jpg",
-                    sourceUrl = "https://www.youtube.com/watch?v=${anime.videoId}",
-                    kind = WidgetMediaKind.VIDEO
+            }
+            // Cover artwork, only when it is a distinct image from the poster (no fabricated duplicates).
+            anime.coverUrl.takeIf { it.isNotBlank() && it != anime.imageUrl }?.let { cover ->
+                add(
+                    WidgetMedia(
+                        identity = "${anime.id}:cover",
+                        animeId = anime.id,
+                        imageUrl = cover,
+                        sourceUrl = sourceUrl,
+                        kind = WidgetMediaKind.ARTWORK
+                    )
                 )
-            )
+            }
+            // Video thumbnail artwork.
+            anime.videoId.takeIf { it.isNotBlank() }?.let { videoId ->
+                add(
+                    WidgetMedia(
+                        identity = "${anime.id}:video:$videoId",
+                        animeId = anime.id,
+                        imageUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+                        sourceUrl = "https://www.youtube.com/watch?v=$videoId",
+                        kind = WidgetMediaKind.VIDEO
+                    )
+                )
+            }
         }
     }
 }
@@ -288,4 +340,15 @@ internal fun selectWidgetMedia(
     }
     val seen = HashSet<String>()
     return selected.filter { seen.add(it.identity) }
+}
+
+/**
+ * Rotates [media] by [offset] positions so a different window of eligible images is
+ * shown on each refresh. Rotation is stable: given the same media and offset the
+ * output is identical. Returns the input unchanged when empty.
+ */
+internal fun rotateWidgetMedia(media: List<WidgetMedia>, offset: Int): List<WidgetMedia> {
+    if (media.isEmpty()) return media
+    val effectiveOffset = ((offset % media.size) + media.size) % media.size
+    return if (effectiveOffset == 0) media else media.drop(effectiveOffset) + media.take(effectiveOffset)
 }

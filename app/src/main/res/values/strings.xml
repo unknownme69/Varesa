@@ -1,5 +1,9 @@
 <resources>
     <string name="app_name">Varesa</string>
+    <plurals name="fresh_discoveries">
+        <item quantity="one">%d new discovery</item>
+        <item quantity="other">%d new discoveries</item>
+    </plurals>
     <string name="widget_description">Varesa artwork discovery</string>
     <string name="widget_refresh">Refresh widget artwork</string>
     <string name="widget_pause_description">Pause automatic widget updates</string>
@@ -16,4 +20,6 @@
     <string name="widget_config_cancel">Cancel</string>
     <string name="widget_diagnostic_title">Last refresh diagnostics</string>
     <string name="widget_diagnostic_refresh">Run diagnostic refresh</string>
+    <string name="widget_empty_state">No artwork available</string>
+    <string name="widget_empty_state_subtitle">Refresh to load permitted artwork</string>
 </resources>

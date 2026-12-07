@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Back up user data: saved anime, collections, theme settings, rights
+         decisions, and the normalized cache. Widget artwork caches are excluded
+         (they are re-derived from rights-checked sources on restore). -->
+    <include domain="sharedpref" path="." />
+</full-backup-content>

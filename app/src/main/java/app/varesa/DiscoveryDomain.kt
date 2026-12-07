@@ -103,7 +103,9 @@ enum class RightsReviewStatus { UNKNOWN, VERIFIED, PROHIBITED }
 data class MediaPermissions(
     val reviewStatus: RightsReviewStatus = RightsReviewStatus.UNKNOWN,
     val permittedUses: Set<MediaUse> = emptySet(),
-    val validUntilEpochMillis: Long? = null
+    val validUntilEpochMillis: Long? = null,
+    /** Human-readable evidence supporting the approval (licence, attribution, source, etc.). */
+    val evidence: String? = null
 ) {
     fun permits(use: MediaUse, nowEpochMillis: Long): Boolean =
         reviewStatus == RightsReviewStatus.VERIFIED &&
@@ -501,6 +503,7 @@ object DiscoveryDomainJsonCodec {
             put("reviewStatus", permissions.reviewStatus.name)
             put("permittedUses", JSONArray(permissions.permittedUses.map { it.name }.sorted()))
             putNullable("validUntilEpochMillis", permissions.validUntilEpochMillis)
+            putNullable("evidence", permissions.evidence)
         })
         putNullable("expiresAtEpochMillis", expiresAtEpochMillis)
         putNullable("retentionUntilEpochMillis", retentionUntilEpochMillis)
@@ -535,7 +538,8 @@ object DiscoveryDomainJsonCodec {
             permissions = MediaPermissions(
                 RightsReviewStatus.valueOf(permissionValue.getString("reviewStatus")),
                 permissionValue.optStringList("permittedUses").map(MediaUse::valueOf).toSet(),
-                permissionValue.optNullableLong("validUntilEpochMillis")
+                permissionValue.optNullableLong("validUntilEpochMillis"),
+                permissionValue.optNullableString("evidence")
             ),
             expiresAtEpochMillis = value.optNullableLong("expiresAtEpochMillis"),
             retentionUntilEpochMillis = value.optNullableLong("retentionUntilEpochMillis")
