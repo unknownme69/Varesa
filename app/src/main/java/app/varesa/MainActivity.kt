@@ -951,7 +951,7 @@ private fun RightsPendingCard(
         Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(
                 imageVector = ImageVector.vectorResource(id = R.drawable.ic_rights_pending),
-                contentDescription = null
+                contentDescription = if (reviewed) "Rights not cleared for this artwork" else "Rights pending review for this artwork"
             )
             Text(
                 if (reviewed) "Rights not cleared" else "Rights pending",
