@@ -19,7 +19,11 @@ import java.util.regex.Pattern
  */
 object HtmlSanitizer {
 
-    private val htmlTag = Pattern.compile("<[^>]*>")
+    // Only genuine HTML tags are stripped: an opening angle bracket followed by
+    // an optional closing slash and a real tag name, then any attributes up to
+    // the closing angle bracket. Ordinary comparison text such as "a < b > c"
+    // contains no tag name and is therefore preserved.
+    private val htmlTag = Pattern.compile("</?[A-Za-z][^>]*>")
     private val namedEntity = Pattern.compile("&(amp|lt|gt|quot|apos|nbsp);")
     private val decimalEntity = Pattern.compile("&#(\\d+);")
     private val hexEntity = Pattern.compile("&#x([0-9a-fA-F]+);")
