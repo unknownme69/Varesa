@@ -33,10 +33,6 @@ class VaresaStore(private val context: Context) {
             preferences.edit().putString("accent_color", value)?.apply()
         }
 
-    var darkMode: Boolean
-        get() = preferences.getBoolean("dark", true)
-        set(value) { preferences.edit().putBoolean("dark", value).apply() }
-
     var catalogSort: String
         get() = preferences.getString("catalog_sort", "popular") ?: "popular"
         set(value) { preferences.edit().putString("catalog_sort", value).apply() }
