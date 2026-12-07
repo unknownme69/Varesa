@@ -56,14 +56,17 @@ object HtmlSanitizer {
         while (changed && guard < 10) {
             changed = false
             guard++
-            result = namedEntity.matcher(result).replaceAll { match ->
-                namedEntities[match.group(1)]?.let { changed = true; it.toString() } ?: match.group(0)
+            // Kotlin Regex.replace is pure stdlib and carries no Android API
+            // level restriction, unlike Matcher.replaceAll(Function) which
+            // lint flags as requiring API 34 while minSdk is 26.
+            result = namedEntity.toRegex().replace(result) { match ->
+                namedEntities[match.groupValues[1]]?.let { changed = true; it.toString() } ?: match.value
             }
-            result = decimalEntity.matcher(result).replaceAll { match ->
-                match.group(1).toIntOrNull()?.let { changed = true; it.toChar().toString() } ?: match.group(0)
+            result = decimalEntity.toRegex().replace(result) { match ->
+                match.groupValues[1].toIntOrNull()?.let { changed = true; it.toChar().toString() } ?: match.value
             }
-            result = hexEntity.matcher(result).replaceAll { match ->
-                match.group(1).toIntOrNull(16)?.let { changed = true; it.toChar().toString() } ?: match.group(0)
+            result = hexEntity.toRegex().replace(result) { match ->
+                match.groupValues[1].toIntOrNull(16)?.let { changed = true; it.toChar().toString() } ?: match.value
             }
         }
         return result
